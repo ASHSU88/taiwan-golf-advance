@@ -43,3 +43,6 @@ V1.5 mGBA PASS (run 50226704817). V1.6 adds 108 individual width, relief and gra
 
 ## V1.7 — playability and controls
 V1.6 mGBA PASS (run 50227872945). V1.7 adds shared green geometry, automatic club selection with eight clubs, locked putter, revised putting stance and low view, timer-based meter rates (60/42 percent per second), explicit startup initialized-data copy. Native build, host and sanitizers pass. CI adds native meter timing and putter-lock checks; hardware test pending.
+
+## V1.9 — independent putting scene (includes V1.8 local changes)
+V1.7 mGBA PASS (run 50229770067). V1.9 adds separate green renderer, cup-facing projection, distance zoom, dedicated meter/HUD, depth-oriented putter stroke and actual trajectory close-up. Host regression and ASan/UBSan pass, 1296 projection tests and 6278 attainable ideal-contact putts. Native CI retains meter and save checks and adds V1.8 auto aim recenter. Not real hardware verified or surveyed geometry.
