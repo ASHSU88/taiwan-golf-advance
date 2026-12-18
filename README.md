@@ -64,3 +64,6 @@ V3.2 native CI PASS (50240323129). Original deterministic vegetation atlas, 264 
 
 ## V3.4 Alpha
 V3.3 native CI PASS (50242302125). Flight camera 12 cached positions, denser trail, launch burst, landing particles and flight-phase HUD. Physics unchanged. ROM 17404020 bytes. Host and ASan/UBSan regressions pass, including 97 additional camera samples. Continuous background motion and separate cinematic camera angles remain open.
+
+## V3.5 Alpha
+V3.4 native CI PASS (50242935258). Three range-dependent green cameras and cup sizes, short-putt power 25%/s and reduced impact meter speed, finer turf and slope markers. Physics and save format unchanged. ROM 17404444 bytes; host and sanitizer regressions pass. Native timing for short putts and higher fidelity cup physics remain open.
