@@ -61,3 +61,6 @@ V3.1 native CI PASS (50239243809). Eight club-specific pose banks, 3168 lossless
 
 ## V3.3 Alpha
 V3.2 native CI PASS (50240323129). Original deterministic vegetation atlas, 264 size/style variants, transparent horizontal runs (201948 bytes), mountain ridge highlights and rough texture. Generated header rebuilt by Makefile. ROM 17404112 bytes. Existing host and ASan/UBSan tests pass. Landscapes are stylized, not surveyed; full tile-based terrain and higher fidelity art remain open.
+
+## V3.4 Alpha
+V3.3 native CI PASS (50242302125). Flight camera 12 cached positions, denser trail, launch burst, landing particles and flight-phase HUD. Physics unchanged. ROM 17404020 bytes. Host and ASan/UBSan regressions pass, including 97 additional camera samples. Continuous background motion and separate cinematic camera angles remain open.

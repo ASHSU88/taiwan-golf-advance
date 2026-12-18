@@ -7,17 +7,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Locate V3.3 Alpha source
+      - name: Locate V3.4 Alpha source
         run: |
-          if [ -f Taiwan_Golf_Advance_Deluxe_v3.3_alpha_source.zip ]; then
-            unzip -q Taiwan_Golf_Advance_Deluxe_v3.3_alpha_source.zip -d "$RUNNER_TEMP/tga"
+          if [ -f Taiwan_Golf_Advance_Deluxe_v3.4_alpha_source.zip ]; then
+            unzip -q Taiwan_Golf_Advance_Deluxe_v3.4_alpha_source.zip -d "$RUNNER_TEMP/tga"
             echo "PROJECT=$RUNNER_TEMP/tga/taiwan-golf-advance" >> "$GITHUB_ENV"
           elif [ -f src/game.c ]; then
             echo "PROJECT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
           elif [ -f taiwan-golf-advance/src/game.c ]; then
             echo "PROJECT=$GITHUB_WORKSPACE/taiwan-golf-advance" >> "$GITHUB_ENV"
           else
-            echo 'V3.3 Alpha source archive or extracted source required' >&2
+            echo 'V3.4 Alpha source archive or extracted source required' >&2
             exit 1
           fi
       - name: Install toolchain and emulator
