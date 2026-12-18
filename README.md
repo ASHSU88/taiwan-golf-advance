@@ -10,3 +10,6 @@ Upload `Taiwan_Golf_Advance_v0.6_source.zip` at the repository root, or extract 
 
 ## Verification
 GitHub Actions should compile the native ROM from source and execute the libretro mGBA smoke test. A green host build is not an emulator or physical hardware certification.
+
+## V0.7
+Native swing presentation redesign: side-on golfer, club-to-ball alignment, aim reticle, full-width power meter, follow camera, EWRAM scenery caching. V0.6 passed mGBA smoke test (run 50209543472); V0.7 verification is separate.

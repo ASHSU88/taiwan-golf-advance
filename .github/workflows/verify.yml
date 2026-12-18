@@ -7,10 +7,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Locate V0.6 source
+      - name: Locate V0.7 source
         run: |
-          if [ -f Taiwan_Golf_Advance_v0.6_source.zip ]; then
-            unzip -q Taiwan_Golf_Advance_v0.6_source.zip -d "$RUNNER_TEMP/tga"
+          if [ -f Taiwan_Golf_Advance_v0.7_source.zip ]; then
+            unzip -q Taiwan_Golf_Advance_v0.7_source.zip -d "$RUNNER_TEMP/tga"
             echo "PROJECT=$RUNNER_TEMP/tga/taiwan-golf-advance" >> "$GITHUB_ENV"
           elif [ -f src/game.c ]; then
             echo "PROJECT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
@@ -31,17 +31,6 @@ jobs:
           make clean
           make
           make test
-      - name: Adjust input timing for slow native frame rendering
-        run: |
-          cd "$PROJECT"
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path('tools/emulator_smoke.py')
-          s=p.read_text()
-          old='def press(id):run(6,[id]);run(18)'
-          assert old in s
-          p.write_text(s.replace(old,'def press(id):run(60,[id]);run(90)'))
-          PY
       - name: Actual mGBA ROM execution
         run: |
           cd "$PROJECT"
