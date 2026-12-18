@@ -28,3 +28,6 @@ V1.0 Beta mGBA PASS (run 50223091190). V1.1 revises golfer proportions and palet
 
 ## V1.2 — world-space scenery
 V1.1 mGBA PASS (run 50223919461). V1.2 introduces three parallax skyline layers, world-anchored tree placement, smoother camera sampling and curved fairway edges. Host regression passes; emulator verification pending. Terrain remains stylized.
+
+## V1.3 — authoritative ball trajectory
+V1.2 mGBA PASS (run 50224885069). V1.3 adds 97 Q8 trajectory samples, surface-dependent roll, water contact and camera-relative projection. 540 trajectory cases and existing host regressions pass. Emulator verification separate.
