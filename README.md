@@ -46,3 +46,6 @@ V1.6 mGBA PASS (run 50227872945). V1.7 adds shared green geometry, automatic clu
 
 ## V1.9 — independent putting scene (includes V1.8 local changes)
 V1.7 mGBA PASS (run 50229770067). V1.9 adds separate green renderer, cup-facing projection, distance zoom, dedicated meter/HUD, depth-oriented putter stroke and actual trajectory close-up. Host regression and ASan/UBSan pass, 1296 projection tests and 6278 attainable ideal-contact putts. Native CI retains meter and save checks and adds V1.8 auto aim recenter. Not real hardware verified or surveyed geometry.
+
+## V2.0 Beta 1
+V1.9 mGBA PASS (run 50233548772). Embedded generated cover, shared original stylized portrait/sprite descriptors, selectable meter speeds, animated green slope dots and nice-shot effect. Existing regression suite and ASan/UBSan pass. Not all 20 proposed items complete; verified likenesses, hardware performance and commercial rights remain open.
