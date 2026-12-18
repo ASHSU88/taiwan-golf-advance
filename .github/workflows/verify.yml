@@ -1,0 +1,45 @@
+name: GBA build and mGBA verification
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Locate V0.6 source
+        run: |
+          if [ -f Taiwan_Golf_Advance_v0.6_source.zip ]; then
+            unzip -q Taiwan_Golf_Advance_v0.6_source.zip -d "$RUNNER_TEMP/tga"
+            echo "PROJECT=$RUNNER_TEMP/tga/taiwan-golf-advance" >> "$GITHUB_ENV"
+          elif [ -f src/game.c ]; then
+            echo "PROJECT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          elif [ -f taiwan-golf-advance/src/game.c ]; then
+            echo "PROJECT=$GITHUB_WORKSPACE/taiwan-golf-advance" >> "$GITHUB_ENV"
+          else
+            echo 'V0.6 source archive or extracted source required' >&2
+            exit 1
+          fi
+      - name: Install toolchain and emulator
+        run: |
+          sudo add-apt-repository -y universe
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make python3 libretro-mgba
+      - name: Build and host test
+        run: |
+          cd "$PROJECT"
+          make clean
+          make
+          make test
+      - name: Actual mGBA ROM execution
+        run: |
+          cd "$PROJECT"
+          CORE=$(find /usr/lib -name mgba_libretro.so -print -quit)
+          test -n "$CORE"
+          python3 tools/emulator_smoke.py "$CORE" taiwan_golf_advance.gba "$GITHUB_WORKSPACE/emulator-results"
+          cp taiwan_golf_advance.gba "$GITHUB_WORKSPACE/emulator-results/"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gba-verification
+          path: emulator-results/
