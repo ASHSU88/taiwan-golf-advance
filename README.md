@@ -19,3 +19,6 @@ Original layered scenery, articulated swing and short putting stroke, consistent
 
 ## V0.9 — Pre-rendered animation and IWRAM
 V0.8 mGBA PASS (run 50220632981): drive 14.04, putt 16.49 updates/s. V0.9 builds 792 original sprite frames, verifies them pixel-for-pixel on the host, relocates rendering hot paths to IWRAM, refines perspective and character details. V0.9 mGBA validation pending. No new modes.
+
+## V1.0 Beta — presentation polish
+V0.9 mGBA PASS (run 50221324438), 44.59 drive and 50.65 putt updates/s. Beta refines fairway texture, canopy shading, camera-relative flag, decelerating putt/roll, club-specific impact sound and meter contrast. Host tests pass; Beta emulator result pending. Not a commercial release.

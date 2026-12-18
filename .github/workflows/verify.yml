@@ -7,10 +7,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Locate V0.9 source
+      - name: Locate V1.0 Beta source
         run: |
-          if [ -f Taiwan_Golf_Advance_v0.9_source.zip ]; then
-            unzip -q Taiwan_Golf_Advance_v0.9_source.zip -d "$RUNNER_TEMP/tga"
+          if [ -f Taiwan_Golf_Advance_v1.0_beta_source.zip ]; then
+            unzip -q Taiwan_Golf_Advance_v1.0_beta_source.zip -d "$RUNNER_TEMP/tga"
             echo "PROJECT=$RUNNER_TEMP/tga/taiwan-golf-advance" >> "$GITHUB_ENV"
           elif [ -f src/game.c ]; then
             echo "PROJECT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
