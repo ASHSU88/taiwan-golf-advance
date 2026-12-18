@@ -22,3 +22,6 @@ V0.8 mGBA PASS (run 50220632981): drive 14.04, putt 16.49 updates/s. V0.9 builds
 
 ## V1.0 Beta — presentation polish
 V0.9 mGBA PASS (run 50221324438), 44.59 drive and 50.65 putt updates/s. Beta refines fairway texture, canopy shading, camera-relative flag, decelerating putt/roll, club-specific impact sound and meter contrast. Host tests pass; Beta emulator result pending. Not a commercial release.
+
+## V1.1 — character and rolling terrain milestone
+V1.0 Beta mGBA PASS (run 50223091190). V1.1 revises golfer proportions and palette, introduces rolling depth projection and cropped sprite scanlines. Native build and host regression pass (792 sprites and 108 terrain profiles); emulator validation pending. Stylized elevation, not surveyed. No new game modes.
