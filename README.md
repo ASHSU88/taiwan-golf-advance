@@ -67,3 +67,6 @@ V3.3 native CI PASS (50242302125). Flight camera 12 cached positions, denser tra
 
 ## V3.5 Alpha
 V3.4 native CI PASS (50242935258). Three range-dependent green cameras and cup sizes, short-putt power 25%/s and reduced impact meter speed, finer turf and slope markers. Physics and save format unchanged. ROM 17404444 bytes; host and sanitizer regressions pass. Native timing for short putts and higher fidelity cup physics remain open.
+
+## V4.0 RC1 integrated candidate
+V3.5 native CI PASS (50243496737). Direct Sound A PCM effects (seven deterministic original cues, 16384 Hz), six course PSG phrases with timer-based tempo, three tiled title/roster pages, scorecard with par/stroke colors, persisted meter setting, early-VBlank presentation. Host and sanitizer regressions pass. Native smoke adds isolated PCM audio, title variants and reset persistence checks. ROM 17721548 bytes. Native CI results pending; not a final release. Full cover redraw, richer music, measured 60 FPS and physical hardware verification remain open.
