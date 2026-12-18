@@ -40,3 +40,6 @@ V1.4 mGBA PASS (run 50226139775). V1.5 includes emerald/gold UI, animated title,
 
 ## V1.6 — individual course profiles
 V1.5 mGBA PASS (run 50226704817). V1.6 adds 108 individual width, relief and grade profiles, course-specific bunker sizing, Hualien hole 4 central tree collision and map marker. Native build and host regressions pass. Stylized, not surveyed; emulator verification pending.
+
+## V1.7 — playability and controls
+V1.6 mGBA PASS (run 50227872945). V1.7 adds shared green geometry, automatic club selection with eight clubs, locked putter, revised putting stance and low view, timer-based meter rates (60/42 percent per second), explicit startup initialized-data copy. Native build, host and sanitizers pass. CI adds native meter timing and putter-lock checks; hardware test pending.
