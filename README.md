@@ -37,3 +37,6 @@ V1.3 mGBA PASS (run 50225382330). V1.4 adds course-dependent green speed, latera
 
 ## V1.5 — UI and original PSG music
 V1.4 mGBA PASS (run 50226139775). V1.5 includes emerald/gold UI, animated title, course statistics, player cards, two original melodies and bass accompaniment. Host regressions pass. Emulator audio nonzero assertion added; verification pending.
+
+## V1.6 — individual course profiles
+V1.5 mGBA PASS (run 50226704817). V1.6 adds 108 individual width, relief and grade profiles, course-specific bunker sizing, Hualien hole 4 central tree collision and map marker. Native build and host regressions pass. Stylized, not surveyed; emulator verification pending.
