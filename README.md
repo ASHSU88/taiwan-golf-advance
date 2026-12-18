@@ -52,3 +52,6 @@ V1.9 mGBA PASS (run 50233548772). Embedded generated cover, shared original styl
 
 ## V3.0 Alpha — Deluxe hardware renderer
 V2.0 Beta 1 mGBA PASS (run 50236463387), drive 26.60 and putt 33.86 updates/s. V3.0 implements dual Mode 0 tiled title layers, hardware 8bpp OBJ golfer in Mode 4 aiming/swing, compressed 792 tile packets, DMA3 upload on VBlank, precomputed three-layer skyline profiles, 32 MiB build limit. Existing host regressions and ASan/UBSan pass. Native CI adds mode/OAM and actual visible sprite pixel checks. Full tiled gameplay, new art and physical hardware verification remain open.
+
+## V3.1 Alpha
+V3.0 native CI PASS (50238351160). Distinct art-directed stature, stance, costume trims and facial details; regenerated 792 pose assets. Host and sanitizer regressions pass. Not verified photographic likenesses or actual golf stances.
