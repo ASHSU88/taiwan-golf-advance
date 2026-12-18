@@ -1,0 +1,434 @@
+--- a/Makefile
++++ b/Makefile
+@@ -6,7 +6,7 @@
+ 	mkdir -p build
+ build/start.o: src/start.s | build
+ 	$(CLANG) $(CFLAGS) -c $< -o $@
+-build/game.o: src/game.c src/assets.h src/layouts.h src/cover.h src/sky_profiles.h src/course_art.h src/pcm.h | build
++build/game.o: src/game.c src/assets.h src/layouts.h src/cover.h src/sky_profiles.h src/course_art.h src/pcm.h build/music_meta.h | build
+ 	$(CLANG) $(CFLAGS) -c $< -o $@
+ build/swing_frames.bin: src/game.c src/assets.h src/layouts.h src/cover.h src/sky_profiles.h src/course_art.h src/pcm.h | build
+ 	$(CLANG) -DHOST -DSPRITEGEN -O2 src/game.c -o build/spritegen
+@@ -16,7 +16,7 @@
+ build/hardware.stamp: build/swing_frames.bin tools/pack_hardware.py
+ 	python3 tools/pack_hardware.py
+ 	touch $@
+-build/hardware.o: src/hardware.s build/hardware.stamp
++build/hardware.o: src/hardware.s build/hardware.stamp build/music.bin
+ 	$(CLANG) $(CFLAGS) -c $< -o $@
+ build/game.elf: build/start.o build/game.o build/sprites.o build/hardware.o gba.ld
+ 	$(CLANG) --target=arm-none-eabi -fuse-ld=lld -nostdlib -Wl,-T,gba.ld -Wl,--gc-sections build/start.o build/game.o build/sprites.o build/hardware.o -o $@
+@@ -36,3 +36,8 @@
+ 
+ src/pcm.h: tools/pcm.py
+ 	python3 tools/pcm.py
++
++build/music.stamp: tools/music.py | build
++	python3 tools/music.py
++	touch $@
++build/music.bin build/music_meta.h: build/music.stamp
+--- a/src/game.c
++++ b/src/game.c
+@@ -30,7 +30,7 @@
+ static const unsigned char clubOrder[]={0,5,1,6,2,7,3};
+ static const unsigned char carryPct[]={83,89,93,96,0,86,91,95};
+ static const unsigned char loftPct[]={19,26,34,42,0,22,30,38};
+-static int meterSpeed;
++static int meterSpeed,spinMode; /* 0 normal, 1 backspin, 2 topspin, 3 draw, 4 fade */
+ static int meterFraction,frameTicks; /* timer ticks at 16384 Hz; initialized by runtime */
+ static const int strengths[]={96,99,81,89,92,95,94,88,87,93,94,76};
+ static const int control[]={92,77,97,90,96,85,82,95,92,84,83,99};
+@@ -140,10 +140,23 @@
+ static int recommendClub(void);
+ static void selectForLie(void);
+ static void autoAim(void);
+-static void initHole(void){par=pars[course][hole];length=yards[course][hole];terrainSeed=course*18+hole;slope=mod(terrainSeed*7+3,9)-4;remaining=length;side=aim=strokes=phase=tick=lie=notice=putt=0;club=par==3?1:0;wind=mod(hole*7+course*3,9)-4;if(gameType==4){remaining=8+mod(hole*7,15);wind=0;}selectForLie();scoreView=mapView=0;}
++static void initHole(void){spinMode=0;par=pars[course][hole];length=yards[course][hole];terrainSeed=course*18+hole;slope=mod(terrainSeed*7+3,9)-4;remaining=length;side=aim=strokes=phase=tick=lie=notice=putt=0;club=par==3?1:0;wind=mod(hole*7+course*3,9)-4;if(gameType==4){remaining=8+mod(hole*7,15);wind=0;}selectForLie();scoreView=mapView=0;}
+ static int level(void){return clamp(xp[player]/100+1,1,10);}
+ static int clubCapacity(int k){int cap=ranges[k];if(k!=4){cap+=dv((strengths[player]-90)*cap,200)+(gear==2?12:0)+training[player]*2;if(lie==1)cap=dv(cap*85,100);if(lie==2)cap=dv(cap*65,100);cap=dv(cap*(100-extra()->elevation),100);}return cap;}
+ static int shotCapacity(void){return clubCapacity(club);}
++/* Wind is in arcade mph; lateral wind and head/tail component depend on
++ * the hole and stroke. No random hidden roll of the dice. */
++static int weatherStroke(void){return clamp(strokes-((phase==3||phase==4)?1:0),0,30);}
++static int headWind(void){return (mod(terrainSeed*11+weatherStroke()*3+5,13)-6)*facing();}
++static int crossWind(void){return (wind+mod(terrainSeed*3+weatherStroke()*3,5)-2)*facing();}
++static int hillHeight(int world);
++static int gradeAt(int world,int direction){int rise=hillHeight(world+direction*24)-hillHeight(world-direction*24);return clamp(dv(rise*100,48),-12,12);}
++static int gradeWind(void){return gradeAt(length-remaining,facing());}
++static int shotNominal(int p,int err){int n=clamp(dv(shotCapacity()*p,100),1,1000);n-=dv(n*ab(err),180);if(club!=4){n+=dv(n*(headWind()*2-gradeWind()),100);if(spinMode==1)n-=dv(n,25);if(spinMode==2)n+=dv(n,35);}return clamp(n,1,1000);}
++static int windDrift(int d){return dv(crossWind()*d*(loftPct[club]+15),4200);}
++static int spinDrift(int d,int err){return dv(d*((spinMode==3?-14:spinMode==4?14:0)+clamp(err,-25,25)),150);}
++static int shotLateral(int d,int err){return dv(aim*d,90)+dv(err*d,gear==1?400:200)+windDrift(d)+spinDrift(d,err);}
++
+ static int recommendClub(void){if(putt)return 4;if(lie==2)return 3;int need=ab(remaining)+ab(side)/3;for(int i=6;i>=0;i--){int k=clubOrder[i];if(clubCapacity(k)>=need)return k;}return 0;}
+ static void selectForLie(void){putt=gameType==4||onGreen();if(putt)lie=0;club=recommendClub();autoAim();}
+ static void switchClub(int step){if(putt){club=4;return;}int i=0;while(i<6&&clubOrder[i]!=club)i++;club=clubOrder[mod(i+7+step,7)];}
+@@ -162,23 +175,23 @@
+  * Enlarged capture radius compensates for the GBA's coarse power meter. */
+ static int greenSpeed(void){static const unsigned char speed[6]={100,94,108,97,92,104};return speed[course];}
+ static int crossSlope(void){return facing()*(mod(terrainSeed*5,7)-3+(terrainSeed==0?3:0));}
+-static int puttCapacity(void){return dv((22+slope)*greenSpeed(),100);}
++static int puttCapacity(void){return dv((22+slope*facing())*greenSpeed(),100);}
+ /* Integer square root, bounded Q8 geometry; no floating point on ARM7. */
+ static FAST unsigned root32(unsigned n){unsigned r=0,bit=1u<<30;while(bit>n)bit>>=2;while(bit){if(n>=r+bit){n-=r+bit;r=(r>>1)+bit;}else r>>=1;bit>>=2;}return r;}
+ static int hypotQ8(int y,int x){y=clamp(y,-32767,32767);x=clamp(x,-32767,32767);return (int)root32((unsigned)(y*y+x*x));}
+ static int pinDistance(void){return (int)root32((unsigned)(remaining*remaining+side*side));}
+ static int puttTargetDistance(void){int y=ab(remaining)*256,x=-side*facing()*256,d=hypotQ8(y,x);for(int i=0;i<3;i++)d=hypotQ8(y,x-dv(d*crossSlope(),100));return d;}
+ static int recommendedPower(void){
+- static int valid,kr,ks,kc,kh,kp,kclub,kl,kg,kt,kputt,kslope,kseed,value;
+- if(valid&&kr==remaining&&ks==side&&kc==course&&kh==hole&&kp==player&&kclub==club&&kl==lie&&kg==gear&&kt==training[player]&&kputt==putt&&kslope==slope&&kseed==terrainSeed)return value;
+- valid=1;kr=remaining;ks=side;kc=course;kh=hole;kp=player;kclub=club;kl=lie;kg=gear;kt=training[player];kputt=putt;kslope=slope;kseed=terrainSeed;
+- if(putt){int cap=puttCapacity()*256;value=clamp(dv(puttTargetDistance()*100+cap/2,cap),1,100);}else{int cap=shotCapacity();value=clamp(dv(ab(remaining)*100+cap/2,cap),1,100);}return value;
++ static int valid,kr,ks,kc,kh,kp,kclub,kl,kg,kt,kputt,kslope,kseed,kspin,kwind,kstroke,value;
++ if(valid&&kr==remaining&&ks==side&&kc==course&&kh==hole&&kp==player&&kclub==club&&kl==lie&&kg==gear&&kt==training[player]&&kputt==putt&&kslope==slope&&kseed==terrainSeed&&kspin==spinMode&&kwind==wind&&kstroke==strokes)return value;
++ valid=1;kr=remaining;ks=side;kc=course;kh=hole;kp=player;kclub=club;kl=lie;kg=gear;kt=training[player];kputt=putt;kslope=slope;kseed=terrainSeed;kspin=spinMode;kwind=wind;kstroke=strokes;
++ if(putt){int cap=puttCapacity()*256;value=clamp(dv(puttTargetDistance()*100+cap/2,cap),1,100);}else{int cap=shotNominal(100,0);value=clamp(dv(pinDistance()*100+cap/2,cap),1,100);}return value;
+ }
+ static int puttAimLimit(void){return putt?1800:45;}
+ static int aimStep(void){return putt?1+ab(aim)/35:1;}
+ static void autoAim(void){
+  if(putt){int d=clamp(dv(puttCapacity()*recommendedPower()*256,100),1,40*256);int wanted=-side*facing()*256-dv(d*crossSlope(),100);aim=clamp(dv(wanted*90,remaining?ab(remaining)*256:1),-1800,1800);}
+- else{int d=clamp(ab(remaining),1,shotCapacity()),tx=fairCenter(clamp(length-remaining+facing()*d,0,length));aim=clamp(dv((tx-side-wind*2)*facing()*90,d),-45,45);}
++ else{int d=clamp(ab(remaining),1,shotCapacity()),tx=fairCenter(clamp(length-remaining+facing()*d,0,length));aim=clamp(dv((tx-side-facing()*(windDrift(d)+spinDrift(d,0)))*facing()*90,d),-45,45);}
+ }
+ /* Preserve total rolling distance at steep lateral angles. aim is tangent x/y * 90. */
+ static void puttVector(int distance,int a,int *forward,int *lateral){int norm=(int)root32((unsigned)((90*90+a*a)*256));*forward=dv(distance*1440,norm);*lateral=dv(distance*a*16,norm);}
+@@ -192,7 +205,7 @@
+   if(cupEvent==1){path[t]=path[t-1];continue;}
+   if(!cupEvent){int dy=y-holeY,dx=x-holeX,vy=y-path[t-1].y,vx=x-path[t-1].x,vel=hypotQ8(vy,vx);
+    if(ab(dy)<=220&&ab(dx)<=220){int r2=dx*dx+dy*dy;
+-    if(r2<=144*144&&vel<=65){cupEvent=1;cupTick=t;x=holeX;y=holeY;}
++    if(r2<=(144-clamp(ab(error)*5,0,74))*(144-clamp(ab(error)*5,0,74))&&vel<=65-clamp(ab(error)*2,0,30)){cupEvent=1;cupTick=t;x=holeX;y=holeY;}
+     else if(r2<=220*220&&(y>=holeY||t==96)){cupEvent=vel>65?3:2;cupTick=t;}
+    }
+   }else if(cupEvent==2){x+=dv((x<holeX?-1:1)*(t-cupTick)*80,96);}
+@@ -203,11 +216,13 @@
+ static void buildTrajectory(int nominal,int lateral){
+  int carry=club==4?0:dv(nominal*carryPct[club],100);
+  int roll=nominal-carry, peak=club==4?0:clamp(dv(carry*loftPct[club],100),1,48);
++ if(club!=4){if(spinMode==1)roll=dv(roll*30,100);if(spinMode==2)roll=dv(roll*165,100);roll=clamp(dv(roll*(100-gradeAt(length-oldRemain+shotFacing()*carry,shotFacing())*5),100),0,180);}
+  int landingX=dv(lateral*carry,nominal), landingY=length-oldRemain+shotFacing()*carry;
+  waterImpact=0;cupEvent=0;cupTick=96;landingTick=club==4?0:72;
+  if(club!=4){
+   if(hazardAt(oldSide+shotFacing()*landingX,landingY,0)||hazardAt(oldSide+shotFacing()*landingX,landingY,2)){roll=0;waterImpact=1;}
+   else if(hazardAt(oldSide+shotFacing()*landingX,landingY,1)||hazardAt(oldSide+shotFacing()*landingX,landingY,3))roll=roll/5;
++  else if(greenAt(oldSide+shotFacing()*landingX,length-landingY))roll=dv(roll*greenSpeed(),115);
+   else if(ab(oldSide+shotFacing()*landingX-fairCenter(landingY))>fairWidth(landingY))roll=roll/2;
+  }
+  int blocked=0;
+@@ -215,9 +230,9 @@
+   int y,x,h=0;
+   if(club==4){int f=t*(192-t);y=dv(nominal*f,36);x=dv(lateral*f,36);}
+   else if(t<=72){/* decaying forward speed; vertical gravity arc; quadratic wind/spin drift */
+-   int f=t*(144-t),lin=dv(carry*256*t,72),curve=clamp(error+wind*2*shotFacing(),-32,32);
++   int f=t*(144-t),lin=dv(carry*256*t,72),curve=clamp(spinDrift(nominal,error)+windDrift(nominal)/2,-80,80);
+    y=dv(carry*256*f,5184);x=dv(landingX*256*t,72)+dv(curve*256*t*(t-72),5184);h=dv(peak*256*4*t*(72-t),5184);(void)lin;
+-  }else{int r=t-72,f=r*(48-r);y=carry*256+dv(roll*256*f,576);x=landingX*256+dv((lateral-landingX)*256*f,576);if(!waterImpact&&r<12)h=dv(clamp(roll/4,0,5)*256*r*(12-r),36);}
++  }else{int r=t-72,f=r*(48-r);y=carry*256+dv(roll*256*f,576);x=landingX*256+dv((lateral-landingX)*256*f,576)+dv(roll*crossSlope()*256*r*r,576*18);if(!waterImpact&&r<12)h=dv(clamp(roll/4,0,5)*256*r*(12-r),36);}
+   if(waterImpact&&t==72){x=landingX*256;y=carry*256;h=0;}else if(waterImpact&&t>72){x=path[t-1].x;y=path[t-1].y;h=0;}
+   if(club!=4&&t>72&&!waterImpact&&(hazardAt(oldSide+shotFacing()*dv(x,256),length-oldRemain+shotFacing()*dv(y,256),0)||hazardAt(oldSide+shotFacing()*dv(x,256),length-oldRemain+shotFacing()*dv(y,256),2)))waterImpact=1;
+   if(club!=4&&t>0&&!waterImpact){if(blocked){y=path[t-1].y;x=path[t-1].x;h=clamp(path[t-1].h-256,0,14*256);}else if(treeAt(oldSide+shotFacing()*dv(x,256),length-oldRemain+shotFacing()*dv(y,256),dv(h,256))){blocked=1;h=0;}}
+@@ -225,8 +240,8 @@
+  }
+  shotDist=clamp(dv(path[96].y+128,256),1,1000);shotSide=dv(path[96].x,256);
+ }
+-static void setupShot(void){oldRemain=remaining;oldSide=side;int cap=shotCapacity();int nominal=dv(cap*power,100);if(club==4)nominal=clamp(nominal+dv(slope*power,100),1,40);nominal-=dv(nominal*ab(error),180);nominal=clamp(nominal,1,1000);int lateral=dv(aim*nominal,90)+dv(error*nominal,200)+(club==4?dv(slope*nominal,12):wind*2*shotFacing());if(gear==1)lateral-=dv(error*nominal,400);if(club==4)buildPutt();else buildTrajectory(nominal,lateral);strokes++;phase=3;tick=0;notice=0;}
+-static void finishShot(void){if(strokes>=30){remaining=side=0;phase=5;tick=0;notice=2;total+=strokes-par;return;}remaining=oldRemain-shotFacing()*shotDist;side=oldSide+shotFacing()*shotSide;if((club==4&&cupEvent==1)||(club!=4&&!waterImpact&&ab(ab(oldRemain)*256-path[96].y)<=144&&ab(oldSide*shotFacing()*256+path[96].x)<=144)){remaining=side=0;phase=5;tick=0;total+=strokes-par;return;}if((waterImpact||ab(side)>65||(hazardAt(side,length-remaining,0)||hazardAt(side,length-remaining,2)))&&club!=4){strokes++;remaining=oldRemain;side=oldSide;lie=0;notice=1;}else{lie=(hazardAt(side,length-remaining,1)||hazardAt(side,length-remaining,3))?2:ab(side-fairCenter(length-remaining))>fairWidth(length-remaining)?1:0;notice=0;}selectForLie();phase=0;tick=0;}
++static void setupShot(void){oldRemain=remaining;oldSide=side;int nominal=shotNominal(power,error);if(club==4)buildPutt();else buildTrajectory(nominal,shotLateral(nominal,error));strokes++;phase=3;tick=0;notice=0;}
++static void finishShot(void){if(strokes>=30){remaining=side=0;phase=5;tick=0;notice=2;total+=strokes-par;return;}remaining=oldRemain-shotFacing()*shotDist;side=oldSide+shotFacing()*shotSide;if((club==4&&cupEvent==1)||(club!=4&&!waterImpact&&hypotQ8(ab(oldRemain)*256-path[96].y,oldSide*shotFacing()*256+path[96].x)<=45&&hypotQ8(path[96].y-path[95].y,path[96].x-path[95].x)<=25)){remaining=side=0;phase=5;tick=0;total+=strokes-par;return;}if((waterImpact||ab(side)>65||(hazardAt(side,length-remaining,0)||hazardAt(side,length-remaining,2)))&&club!=4){strokes++;remaining=oldRemain;side=oldSide;lie=0;notice=1;}else{lie=(hazardAt(side,length-remaining,1)||hazardAt(side,length-remaining,3))?2:ab(side-fairCenter(length-remaining))>fairWidth(length-remaining)?1:0;notice=0;}selectForLie();phase=0;tick=0;}
+ static const char save_id[] __attribute__((used))="SRAM_V113";
+ #ifdef HOST
+ static unsigned char save_mem[256];
+@@ -241,7 +256,7 @@
+ static void profileSave(void){SAVE[234]=0;SAVE[235]=meterSpeed;SAVE[236]=meterSpeed^0xa7;SAVE[234]=0x49;growthSave();SAVE[226]=0;SAVE[227]=medals;SAVE[228]=claimed;put16(229,questCount);SAVE[231]=(SAVE[227]+SAVE[228]+SAVE[229]+SAVE[230])&255;SAVE[226]=0xd5;SAVE[160]=0;put16(161,coins);put16(163,gear);put16(165,unlocked);put16(167,rounds);put16(169,musicOff);for(int i=0;i<6;i++)put16(172+i*2,best[i]);put16(184,careerWins);put16(186,careerHoles);unsigned sum=0;for(int i=161;i<188;i++)if(i!=171)sum+=SAVE[i];SAVE[171]=sum&255;SAVE[160]=0xb4;}
+ static void profileLoad(void){meterSpeed=(SAVE[234]==0x49&&SAVE[235]<=2&&(SAVE[235]^0xa7)==SAVE[236])?SAVE[235]:0;growthLoad();medals=claimed=questCount=0;if(SAVE[226]==0xd5&&((SAVE[227]+SAVE[228]+SAVE[229]+SAVE[230])&255)==SAVE[231]){medals=SAVE[227]&63;claimed=SAVE[228]&medals;questCount=clamp(get16(229),0,30000);}unsigned sum=0;for(int i=161;i<188;i++)if(i!=171)sum+=SAVE[i];for(int i=0;i<6;i++)best[i]=999;careerWins=careerHoles=0;coins=0;gear=0;unlocked=1;rounds=0;musicOff=0;if(SAVE[160]!=0xb4||(sum&255)!=SAVE[171])return;coins=clamp(get16(161),0,30000);gear=clamp(get16(163),0,2);unlocked=clamp(get16(165),1,7);rounds=clamp(get16(167),0,30000);musicOff=clamp(get16(169),0,1);if(!(unlocked&(1<<gear)))gear=0;for(int i=0;i<6;i++)best[i]=clamp(get16(172+i*2),-72,999);careerWins=clamp(get16(184),0,30000);careerHoles=clamp(get16(186),0,30000);}
+ static void savegame(void){int v[]={course,player,hole,par,length,wind,remaining,side,aim,club,strokes,total,lie,putt,gameType,rankTotal,rankCourse,phase==5?(notice==2?2:1):0};unsigned sum=0;SAVE[0]=0;for(int i=0;i<18;i++)put16(2+i*2,v[i]);for(int h=0;h<18;h++){SAVE[38+h]=card[h];for(int j=0;j<3;j++)SAVE[56+j*18+h]=aiCard[j][h];}for(int j=0;j<3;j++)put16(110+j*2,aiTotal[j]);for(int j=0;j<3;j++)put16(116+j*2,tourAI[j]);for(int i=2;i<122;i++)sum+=SAVE[i];SAVE[1]=sum&255;SAVE[0]=0xb4;profileSave();}
+-static int loadgame(void){int v[18];unsigned sum=0;if(SAVE[0]!=0xb4)return 0;for(int i=2;i<122;i++)sum+=SAVE[i];for(int i=0;i<18;i++)v[i]=get16(2+i*2);if((sum&255)!=SAVE[1]||v[0]<0||v[0]>=6||v[1]<0||v[1]>=12||v[2]<0||v[2]>=18||v[4]!=yards[v[0]][v[2]]||v[3]!=pars[v[0]][v[2]]||v[9]<0||v[9]>=8||v[6]<-2000||v[6]>2000||ab(v[7])>2000||v[14]<0||v[14]>4)return 0;course=v[0];player=v[1];hole=v[2];par=v[3];length=v[4];wind=v[5];remaining=v[6];side=v[7];aim=v[8];club=v[9];strokes=v[10];total=v[11];lie=v[12];putt=v[13];gameType=v[14];rankTotal=v[15];rankCourse=v[16];phase=v[17]?5:0;tick=paused=scoreView=mapView=0;notice=v[17]==2?2:0;terrainSeed=course*18+hole;slope=mod(terrainSeed*7+3,9)-4;for(int h=0;h<18;h++){card[h]=SAVE[38+h];for(int j=0;j<3;j++)aiCard[j][h]=SAVE[56+j*18+h];}for(int j=0;j<3;j++){aiTotal[j]=get16(110+j*2);tourAI[j]=get16(116+j*2);}if(phase==0){int savedClub=club;selectForLie();if(!putt&&savedClub!=4){club=savedClub;aim=clamp(v[8],-45,45);}}mode=3;return 1;}
++static int loadgame(void){spinMode=0;int v[18];unsigned sum=0;if(SAVE[0]!=0xb4)return 0;for(int i=2;i<122;i++)sum+=SAVE[i];for(int i=0;i<18;i++)v[i]=get16(2+i*2);if((sum&255)!=SAVE[1]||v[0]<0||v[0]>=6||v[1]<0||v[1]>=12||v[2]<0||v[2]>=18||v[4]!=yards[v[0]][v[2]]||v[3]!=pars[v[0]][v[2]]||v[9]<0||v[9]>=8||v[6]<-2000||v[6]>2000||ab(v[7])>2000||v[14]<0||v[14]>4)return 0;course=v[0];player=v[1];hole=v[2];par=v[3];length=v[4];wind=v[5];remaining=v[6];side=v[7];aim=v[8];club=v[9];strokes=v[10];total=v[11];lie=v[12];putt=v[13];gameType=v[14];rankTotal=v[15];rankCourse=v[16];phase=v[17]?5:0;tick=paused=scoreView=mapView=0;notice=v[17]==2?2:0;terrainSeed=course*18+hole;slope=mod(terrainSeed*7+3,9)-4;for(int h=0;h<18;h++){card[h]=SAVE[38+h];for(int j=0;j<3;j++)aiCard[j][h]=SAVE[56+j*18+h];}for(int j=0;j<3;j++){aiTotal[j]=get16(110+j*2);tourAI[j]=get16(116+j*2);}if(phase==0){int savedClub=club;selectForLie();if(!putt&&savedClub!=4){club=savedClub;aim=clamp(v[8],-45,45);}}mode=3;return 1;}
+ static void clearCard(void){for(int h=0;h<18;h++){card[h]=0;for(int j=0;j<3;j++)aiCard[j][h]=0;}for(int j=0;j<3;j++)aiTotal[j]=0;}
+ /* CPU opponents play a deterministic simplified distance/accuracy model. */
+ static int cpuHole(int j){int d=length,n=0,seed=terrainSeed*73+j*97+19;while(d>0&&n<16){seed=mod(seed*41+17,997);int target=d>220?220:d>25?d:clamp(d,1,22);int miss=mod(seed,11+j*3)-5-j;int advance=d>25?clamp(target+miss*3,40,250):clamp(target+dv(miss,2),1,25);d=ab(d-advance);n++;if(d<=1)d=0;}return clamp(n,2,16);}
+@@ -249,41 +264,28 @@
+ static void beginRound(void){hole=total=rankTotal=rankCourse=practiceCount=0;clearCard();for(int j=0;j<3;j++)tourAI[j]=0;initHole();if(gameType==2){course=0;initHole();}mode=3;savegame();}
+ /* Original two-voice PSG composition. Effects temporarily own channel 1. */
+ static const unsigned short menuTune[32]={1714,1783,1825,1783,1750,1798,1849,1825,1783,1825,1881,1849,1825,1783,1750,0,1714,1750,1783,1825,1798,1783,1750,1714,1650,1714,1750,1798,1783,1750,1714,0},fieldTune[32]={1783,1825,1849,1825,1750,1783,1825,0,1714,1783,1825,1881,1849,1825,1783,0,1798,1849,1881,1849,1783,1825,1849,0,1750,1798,1825,1783,1714,1750,1714,0},bassTune[16]={711,711,1046,1046,986,986,1155,1155,711,711,1046,1046,856,856,1155,711};
+-/* Direct Sound A, original synthesized PCM effects; PSG music remains independent. */
++/* PCM A effects + PCM B original arranged music; both use timer 1.
++ * Timer 2 counts samples; the DMA guard provides a repeated loop prefix.
++ * No per-sample CPU work; no PSG square-wave background music. */
+ #ifndef HOST
+ #include "pcm.h"
+-static unsigned pcmActive,pcmEvents;
+-static void pcmStop(void){REG16(0x040000c6)=0;REG16(0x04000106)=0;REG16(0x0400010a)=0;REG16(0x04000082)=0x0802;pcmActive=0;}
+-static void pcmPlay(unsigned id){pcmStop();pcmEvents++;REG16(0x04000084)=0x80;REG16(0x04000082)=0x0f06;REG32(0x040000bc)=(u32)pcmData[id];REG32(0x040000c0)=0x040000a0;REG32(0x040000c4)=0xb6400004;REG16(0x04000108)=0;REG16(0x0400010a)=0x84;REG16(0x04000104)=64512;REG16(0x04000106)=0x80;pcmActive=pcmLen[id];}
+-static void pcmPoll(void){if(pcmActive&&REG16(0x04000108)>=pcmActive)pcmStop();}
++#include "../build/music_meta.h"
++extern const signed char music_bank[];
++static unsigned pcmActive,pcmEvents,pcmElapsed,musicElapsed,audioClock;
++static int musicScene=-1,audioReady;
++static unsigned audioRouting(void){return (pcmActive?0x0704:0)|(musicScene>=0?0x7008:0);}
++static void audioInit(void){if(audioReady)return;audioReady=1;REG16(0x04000084)=0x80;REG16(0x04000080)=0;REG16(0x04000082)=0x8800;REG16(0x04000106)=0;REG16(0x0400010a)=0;REG16(0x04000108)=0;REG16(0x0400010a)=0x84;REG16(0x04000104)=64512;REG16(0x04000106)=0x80;audioClock=REG16(0x04000108);}
++static void pcmStop(void){REG16(0x040000c6)=0;pcmActive=0;REG16(0x04000082)=audioRouting()|0x0800;}
++static void pcmPlay(unsigned id){audioInit();pcmStop();pcmEvents++;pcmActive=pcmLen[id];pcmElapsed=0;REG16(0x04000082)=audioRouting()|0x0800;REG32(0x040000bc)=(u32)pcmData[id];REG32(0x040000c0)=0x040000a0;REG32(0x040000c4)=0xb6400004;}
++static void musicStart(int scene,unsigned offset){REG16(0x040000d2)=0;musicScene=scene;musicElapsed=offset;REG16(0x04000082)=audioRouting()|0x8000;if(scene<0)return;REG32(0x040000c8)=(u32)(music_bank+musicOffsets[scene]+offset);REG32(0x040000cc)=0x040000a4;REG32(0x040000d0)=0xb6400004;}
++static void music(void){audioInit();unsigned now=REG16(0x04000108),elapsed=(u16)(now-audioClock);audioClock=now;if(pcmActive){pcmElapsed+=elapsed;if(pcmElapsed>=pcmActive)pcmStop();}int scene=musicOff?-1:mode==3?course+1:0;if(scene!=musicScene)musicStart(scene,0);else if(scene>=0){musicElapsed+=elapsed;if(musicElapsed>=musicLengths[scene])musicStart(scene,(musicElapsed-musicLengths[scene])&~3u);}if(fxDelay>0)fxDelay--;}
+ #else
+ static void pcmPlay(unsigned id){(void)id;}
+-static void pcmPoll(void){}
+-#endif
+-/* Six original course melodies use distinct note sequences and tempos. */
+-static const unsigned short courseTunes[6][8]={{1783,1825,1849,1825,1750,1783,1825,0},{1714,1750,1798,1825,1849,1798,1750,0},{1650,1714,1750,1783,1750,1714,1650,0},{1825,1881,1849,1825,1798,1849,1825,0},{1714,1783,1849,1881,1849,1783,1750,0},{1750,1798,1825,1798,1783,1750,1714,0}};
+-static int musicStep,musicScene=-1;
+-static void music(void){
+- int scene=mode==3?course+1:0;pcmPoll();
+- if(fxDelay>0)fxDelay--;
+- if(scene!=musicScene){musicScene=scene;musicStep=0;musicFrame=8192;}
+- if(musicOff){
+-#ifndef HOST
+- REG16(0x04000068)=0;REG16(0x04000062)=0;
+-#endif
+- return;}
+- musicFrame+=frameTicks;int period=(scene?11+(course%3)*2:11)*274;if(musicFrame<period)return;musicFrame=musicFrame>=period*2?0:musicFrame-period;
+- int n=scene?((musicStep&8)?fieldTune[musicStep]:courseTunes[course][musicStep&7]):menuTune[musicStep];
+-#ifndef HOST
+- REG16(0x04000084)=0x80;REG16(0x04000080)=0xff77;REG16(0x04000082)=pcmActive?0x0706:2;
+- REG16(0x04000068)=n?0x4380:0; if(n)REG16(0x0400006c)=0x8000|n;
+- if(!fxDelay && !(musicStep&1)){REG16(0x04000060)=0;REG16(0x04000062)=0x3280;REG16(0x04000064)=0x8000|bassTune[musicStep/2];}
+-#endif
+- (void)n;musicStep=(musicStep+1)&31;
+-}
++static void music(void){if(fxDelay>0)fxDelay--;}
++#endif
+ static void sound(int kind){pcmPlay(kind==2?4:kind==1?(club==4?3:club==0||club==5?1:2):0);fxDelay=kind==2?24:kind==1?12:5;}
+-static void update(int keys,int hit){uiFrame++;music();if(mode!=3&&(hit&(LEFT|RIGHT|UP|DOWN)))sound(0);if(mode==0){if(hit&SEL){loadgame();return;}if(hit&(START|A)){mode=6;sound(0);}return;}if(mode==6){if(hit&L){meterSpeed=(meterSpeed+2)%3;profileSave();}if(hit&R){meterSpeed=(meterSpeed+1)%3;profileSave();}if(hit&(DOWN|RIGHT))menu=mod(menu+1,9);if(hit&(UP|LEFT))menu=mod(menu+8,9);if(hit&SEL){musicOff=!musicOff;profileSave();}if(hit&B){mode=0;uiFrame=0;}if(hit&A){if(menu==5){mode=7;menu=gear;}else if(menu==6){mode=8;}else if(menu==7){mode=9;}else if(menu==8){mode=11;}else{gameType=menu;mode=1;}sound(0);}return;}if(mode==11){if(hit&B){mode=6;menu=8;}else if(hit&A){for(int i=0;i<6;i++)if((medals&~claimed)&(1<<i)){coins=clamp(coins+100*(i+1),0,30000);claimed|=1<<i;}profileSave();sound(2);}return;}if(mode==9){if(hit&RIGHT)player=mod(player+1,12);if(hit&LEFT)player=mod(player+11,12);if(hit&A){int cost=100+training[player]*50;if(training[player]<5&&training[player]<level()-1&&coins>=cost){coins-=cost;training[player]++;profileSave();sound(2);}}if(hit&B){mode=6;menu=7;}return;}if(mode==12){if(hit&(A|B)){mode=3;savegame();}return;}if(mode==10){if(hit&A){if(++story>=3){mode=3;savegame();}}if(hit&B){mode=3;savegame();}return;}if(mode==8){if(hit&(A|B)){mode=6;menu=6;}return;}if(mode==7){if(hit&(DOWN|RIGHT))menu=mod(menu+1,3);if(hit&(UP|LEFT))menu=mod(menu+2,3);if(hit&A){int cost=menu==1?300:600;if(unlocked&(1<<menu))gear=menu;else if(coins>=cost){coins-=cost;unlocked|=1<<menu;gear=menu;}profileSave();sound(0);}if(hit&B){mode=6;menu=5;}return;}if(mode==1||mode==2){int *n=mode==1?&course:&player;int max=mode==1?6:12;if(hit&(RIGHT|DOWN))*n=mod(*n+1,max);if(hit&(LEFT|UP))*n=mod(*n+max-1,max);if(hit&B){mode=mode==1?6:1;return;}if(hit&A){sound(0);mode++;if(mode==3){beginRound();if(gameType==2){story=0;mode=10;}}}return;}if(mode==4){if(hit&A){mode=6;menu=gameType;}return;}if(hit&SEL){if(phase==0||phase==5){scoreView=!scoreView;mapView=0;}return;}if(scoreView){if(hit&B)scoreView=0;return;}if(hit&UP&&phase==0){mapView=!mapView;return;}if(mapView){if(hit&B)mapView=0;return;}if(hit&START){if(phase==0||phase==5)savegame();paused=!paused;return;}if(paused){if(hit&L){meterSpeed=(meterSpeed+2)%3;profileSave();}if(hit&R){meterSpeed=(meterSpeed+1)%3;profileSave();}if(hit&B){paused=0;mode=6;}return;}if(phase==5){tick++;if(gameType==3&&(hit&R)){hole=mod(hole+1,18);total=0;clearCard();initHole();savegame();return;}if(hit&A){if(gameType==3){practiceCount++;total=0;clearCard();initHole();savegame();return;}hole++;if(hole==18||(gameType==4&&hole==9)){if(gameType!=4&&total<best[course])best[course]=total;if(gameType==2&&course<5){for(int j=0;j<3;j++)tourAI[j]+=aiTotal[j];rankTotal+=total;rankCourse++;course++;hole=total=0;clearCard();initHole();savegame();mode=12;}else{if(gameType==2){total+=rankTotal;for(int j=0;j<3;j++)aiTotal[j]+=tourAI[j];}if(gameType==1||gameType==2){int rank=1;for(int j=0;j<3;j++)if(aiTotal[j]<total)rank++;if(rank==1){careerWins=clamp(careerWins+1,0,30000);coins=clamp(coins+300,0,30000);}}mode=4;SAVE[0]=0;rounds=clamp(rounds+1,0,30000);profileSave();}}else{initHole();savegame();}}return;}if(phase==3){if(++tick>=20){phase=4;tick=0;sound(1);}return;}if(phase==4){if(tick==landingTick&&club!=4)pcmPlay(waterImpact?6:5);if(++tick>=96){finishShot();if(phase==5){completeHole();sound(2);}else savegame();}return;}if((hit&B)&&(phase==1||phase==2)){phase=0;meter=meterFraction=0;return;}if(phase==0){if(keys&LEFT)aim=clamp(aim-aimStep(),-puttAimLimit(),puttAimLimit());if(keys&RIGHT)aim=clamp(aim+aimStep(),-puttAimLimit(),puttAimLimit());if(hit&DOWN)autoAim();if(hit&L)switchClub(-1);if(hit&R)switchClub(1);if(hit&A){phase=1;meter=meterFraction=0;dir=1;}return;}meter+=meterAdvance()*dir;if(meter>=100){meter=100;dir=-1;}if(meter<=0){meter=0;dir=1;if(phase==2){error=-(power<10?power/2:10);setupShot();return;}}if(hit&A){if(phase==1){power=clamp(meter,1,100);phase=2;meter=power;meterFraction=0;dir=-1;}else{error=meter-(power<10?power/2:10);setupShot();}}}
+-static void hud(void){panel(0,0,240,29);text(4,0,courses[course],1);text(69,0,"第",1);num(82,0,hole+1,2);text(100,0,"洞",1);text(125,0,"標準桿",1);num(163,0,par,2);text(184,0,"桿數",1);num(215,0,strokes,2);text(4,14,"距離",1);num(33,14,putt?dv(hypotQ8(remaining*256,side*256)*9144+1280000,2560000):pinDistance(),2);text(60,14,putt?"M":"碼",1);text(88,14,"風",1);num(103,14,wind,2);text(132,14,putt?"果嶺":lie==2?"沙坑":lie==1?"長草":"球道",1);text(182,14,"總分",1);num(208,14,total,2);}
++static void update(int keys,int hit){uiFrame++;music();if(mode!=3&&(hit&(LEFT|RIGHT|UP|DOWN)))sound(0);if(mode==0){if(hit&SEL){loadgame();return;}if(hit&(START|A)){mode=6;sound(0);}return;}if(mode==6){if(hit&L){meterSpeed=(meterSpeed+2)%3;profileSave();}if(hit&R){meterSpeed=(meterSpeed+1)%3;profileSave();}if(hit&(DOWN|RIGHT))menu=mod(menu+1,9);if(hit&(UP|LEFT))menu=mod(menu+8,9);if(hit&SEL){musicOff=!musicOff;profileSave();}if(hit&B){mode=0;uiFrame=0;}if(hit&A){if(menu==5){mode=7;menu=gear;}else if(menu==6){mode=8;}else if(menu==7){mode=9;}else if(menu==8){mode=11;}else{gameType=menu;mode=1;}sound(0);}return;}if(mode==11){if(hit&B){mode=6;menu=8;}else if(hit&A){for(int i=0;i<6;i++)if((medals&~claimed)&(1<<i)){coins=clamp(coins+100*(i+1),0,30000);claimed|=1<<i;}profileSave();sound(2);}return;}if(mode==9){if(hit&RIGHT)player=mod(player+1,12);if(hit&LEFT)player=mod(player+11,12);if(hit&A){int cost=100+training[player]*50;if(training[player]<5&&training[player]<level()-1&&coins>=cost){coins-=cost;training[player]++;profileSave();sound(2);}}if(hit&B){mode=6;menu=7;}return;}if(mode==12){if(hit&(A|B)){mode=3;savegame();}return;}if(mode==10){if(hit&A){if(++story>=3){mode=3;savegame();}}if(hit&B){mode=3;savegame();}return;}if(mode==8){if(hit&(A|B)){mode=6;menu=6;}return;}if(mode==7){if(hit&(DOWN|RIGHT))menu=mod(menu+1,3);if(hit&(UP|LEFT))menu=mod(menu+2,3);if(hit&A){int cost=menu==1?300:600;if(unlocked&(1<<menu))gear=menu;else if(coins>=cost){coins-=cost;unlocked|=1<<menu;gear=menu;}profileSave();sound(0);}if(hit&B){mode=6;menu=5;}return;}if(mode==1||mode==2){int *n=mode==1?&course:&player;int max=mode==1?6:12;if(hit&(RIGHT|DOWN))*n=mod(*n+1,max);if(hit&(LEFT|UP))*n=mod(*n+max-1,max);if(hit&B){mode=mode==1?6:1;return;}if(hit&A){sound(0);mode++;if(mode==3){beginRound();if(gameType==2){story=0;mode=10;}}}return;}if(mode==4){if(hit&A){mode=6;menu=gameType;}return;}if(hit&SEL){if(phase==0||phase==5){scoreView=!scoreView;mapView=0;}return;}if(scoreView){if(hit&B)scoreView=0;return;}if(phase==0&&!putt&&!paused&&!mapView&&!scoreView&&(keys&B)&&(hit&(UP|DOWN|LEFT|RIGHT))){spinMode=(hit&UP)?1:(hit&DOWN)?2:(hit&LEFT)?3:4;autoAim();return;}if(phase==0&&!putt&&!paused&&!mapView&&!scoreView&&(hit&B)&&!(keys&(UP|DOWN|LEFT|RIGHT))){spinMode=0;autoAim();return;}if(hit&UP&&phase==0){mapView=!mapView;return;}if(mapView){if(hit&B)mapView=0;return;}if(hit&START){if(phase==0||phase==5)savegame();paused=!paused;return;}if(paused){if(hit&L){meterSpeed=(meterSpeed+2)%3;profileSave();}if(hit&R){meterSpeed=(meterSpeed+1)%3;profileSave();}if(hit&B){paused=0;mode=6;}return;}if(phase==5){tick++;if(gameType==3&&(hit&R)){hole=mod(hole+1,18);total=0;clearCard();initHole();savegame();return;}if(hit&A){if(gameType==3){practiceCount++;total=0;clearCard();initHole();savegame();return;}hole++;if(hole==18||(gameType==4&&hole==9)){if(gameType!=4&&total<best[course])best[course]=total;if(gameType==2&&course<5){for(int j=0;j<3;j++)tourAI[j]+=aiTotal[j];rankTotal+=total;rankCourse++;course++;hole=total=0;clearCard();initHole();savegame();mode=12;}else{if(gameType==2){total+=rankTotal;for(int j=0;j<3;j++)aiTotal[j]+=tourAI[j];}if(gameType==1||gameType==2){int rank=1;for(int j=0;j<3;j++)if(aiTotal[j]<total)rank++;if(rank==1){careerWins=clamp(careerWins+1,0,30000);coins=clamp(coins+300,0,30000);}}mode=4;SAVE[0]=0;rounds=clamp(rounds+1,0,30000);profileSave();}}else{initHole();savegame();}}return;}if(phase==3){if(++tick>=20){phase=4;tick=0;sound(1);}return;}if(phase==4){if(tick==landingTick&&club!=4)pcmPlay(waterImpact?6:5);if(++tick>=96){finishShot();if(phase==5){completeHole();sound(2);}else savegame();}return;}if((hit&B)&&(phase==1||phase==2)){phase=0;meter=meterFraction=0;return;}if(phase==0){if(keys&LEFT)aim=clamp(aim-aimStep(),-puttAimLimit(),puttAimLimit());if(keys&RIGHT)aim=clamp(aim+aimStep(),-puttAimLimit(),puttAimLimit());if(hit&DOWN)autoAim();if(hit&L)switchClub(-1);if(hit&R)switchClub(1);if(hit&A){phase=1;meter=meterFraction=0;dir=1;}return;}meter+=meterAdvance()*dir;if(meter>=100){meter=100;dir=-1;}if(meter<=0){meter=0;dir=1;if(phase==2){error=-(power<10?power/2:10);setupShot();return;}}if(hit&A){if(phase==1){power=clamp(meter,1,100);phase=2;meter=power;meterFraction=0;dir=-1;}else{error=meter-(power<10?power/2:10);setupShot();}}}
++static void hud(void){panel(0,0,240,29);text(4,0,courses[course],1);text(69,0,"第",1);num(82,0,hole+1,2);text(100,0,"洞",1);text(125,0,"標準桿",1);num(163,0,par,2);text(184,0,"桿數",1);num(215,0,strokes,2);text(4,14,"距離",1);num(33,14,putt?dv(hypotQ8(remaining*256,side*256)*9144+1280000,2560000):pinDistance(),2);text(60,14,putt?"M":"碼",1);text(82,14,putt?"C":"W",1);num(94,14,putt?crossSlope():crossWind(),2);text(111,14,putt?"S":"T",1);num(122,14,putt?slope*facing():headWind(),2);text(143,14,putt?"果嶺":lie==2?"沙坑":lie==1?"長草":"球道",1);text(182,14,"總分",1);num(208,14,total,2);}
+ static void scorecard(void){panel(4,30,232,128);text(8,31,"成績卡",107);text(115,31,courses[course],108);for(int i=0;i<18;i++){int x=8+mod(i,9)*25,y=48+dv(i,9)*34;uiCard(x,y,23,32,i==hole);num(x+2,y,i+1,111);num(x+2,y+10,pars[course][i],108);if(card[i])num(x+2,y+19,card[i],card[i]<pars[course][i]?107:card[i]>pars[course][i]?18:108);else text(x+2,y+19,"-",109);}text(8,118,"總成績",108);num(55,118,total,107);if(gameType==1||gameType==2){text(90,118,"電腦",111);for(int j=0;j<3;j++)num(120+j*37,118,aiTotal[j],108);}rect(5,143,230,1,109);text(8,144,"B 返回",108);}
+ static int mapY(int world){return 140-dv(world*88,length);}
+ static int mapX(int world){return 120+dv(world,2);}
+@@ -556,12 +558,12 @@
+ #endif
+ static void shotMeter(void){
+  int cap=club==4?puttCapacity():shotCapacity(),target=recommendedPower(),pos=phase==0?0:phase<=2?meter:power,center=power<10?power/2:10;
+- rect(0,132,240,28,104);rect(0,132,240,1,107);rect(0,146,240,1,109);text(5,133,clubs[club],1);text(70,133,phase==0?"瞄準":phase==1?"力道":phase==2?"準確":phase==3?"揮桿":"飛行",45);num(145,133,phase==0?(putt?metersFromYards(cap):cap):phase==1?meter:power,1);text(174,133,phase==0?(putt?"M":"碼"):"%",1);if(phase>=3&&ab(error)<=2)text(188,133,"NICE",2);
++ rect(0,132,240,28,104);rect(0,132,240,1,107);rect(0,146,240,1,109);text(5,133,clubs[club],1);text(70,133,phase==0?"瞄準":phase==1?"力道":phase==2?"準確":phase==3?"揮桿":"飛行",45);num(145,133,phase==0?(putt?metersFromYards(cap):cap):phase==1?meter:power,1);text(174,133,phase==0?(putt?"M":"碼"):"%",1);if(phase==0&&!putt){text(101,133,"G",1);num(113,133,gradeWind(),2);}if(phase>=3&&ab(error)<=2)text(188,133,"NICE",2);else if(phase==0&&!putt){static const char*const spinLabels[]={"STD","BACK","TOP","DRAW","FADE"};text(188,133,spinLabels[spinMode],45);}
+  rect(7,149,226,9,52);rect(9,151,222,5,36);for(int i=0;i<10;i++){int c=i<2?68:i<7?69:i<9?45:53;rect(9+i*22,151,21,5,c);}for(int i=0;i<=4;i++)rect(9+i*55,149,1,9,76);
+  if(phase<=1){int tx=9+target*220/100;rect(clamp(tx-4,9,221),150,9,7,45);line(tx-3,146,tx+3,146,45);line(tx,146,tx,150,1);}else{int sx=9+center*220/100;rect(sx-5,149,11,9,38);rect(sx,148,1,10,1);rect(9+power*220/100,149,2,9,45);}
+  int mx=9+clamp(pos,0,100)*220/100;rect(mx-1,148,3,10,44);rect(mx,148,1,10,1);line(mx-2,147,mx+2,147,1);
+ }
+-static void aimGuide(void){if(putt){int pwr=phase==1?meter:phase==2?power:recommendedPower(),d=clamp(dv(puttCapacity()*pwr*256,100),1,40*256);int forward,lateral;puttVector(d,aim,&forward,&lateral);for(int i=1;i<=16;i++){int y=dv(forward*i*(32-i),256),x=dv(lateral*i*(32-i),256)+dv(d*crossSlope()*i*i,25600),sx,sy;greenProject(y,x,&sx,&sy);if(sy>=28&&sy<132)oval(sx,sy,i==16?2:1,1,45);}return;}int pwr=phase==1?meter:phase==2?power:recommendedPower();int dist=clamp(dv(shotCapacity()*pwr,100),1,1000);int lateral=dv(aim*dist,90)+wind*2*facing();int progress=viewProgress();for(int i=1;i<=9;i++){int wy=length-remaining+facing()*dv(dist*i,9),wx=side+facing()*dv(lateral*i,9);int depth=groundDepth(wy,progress);if(depth<depthRows[83]||depth>depthRows[11])continue;int z=groundZ(wy,progress),x=screenX(wx,z),y=49+z;if(x<5||x>234||y<30||y>130)continue;oval(x,y,i==9?4:i<3?2:1,i==9?2:1,i==9?44:i%2?76:70);if(i==9){line(x-4,y,x+4,y,45);line(x,y-3,x,y+3,45);}}}
++static void aimGuide(void){if(putt){int pwr=phase==1?meter:phase==2?power:recommendedPower(),d=clamp(dv(puttCapacity()*pwr*256,100),1,40*256);int forward,lateral;puttVector(d,aim,&forward,&lateral);for(int i=1;i<=16;i++){int y=dv(forward*i*(32-i),256),x=dv(lateral*i*(32-i),256)+dv(d*crossSlope()*i*i,25600),sx,sy;greenProject(y,x,&sx,&sy);if(sy>=28&&sy<132)oval(sx,sy,i==16?2:1,1,45);}return;}int pwr=phase==1?meter:phase==2?power:recommendedPower();int dist=shotNominal(pwr,0);int lateral=shotLateral(dist,0);int progress=viewProgress();for(int i=1;i<=9;i++){int wy=length-remaining+facing()*dv(dist*i,9),wx=side+facing()*(dv(lateral*i,9)+dv((spinDrift(dist,0)+windDrift(dist)/2)*i*(i-9),81));int depth=groundDepth(wy,progress);if(depth<depthRows[83]||depth>depthRows[11])continue;int z=groundZ(wy,progress),x=screenX(wx,z),y=49+z;if(x<5||x>234||y<30||y>130)continue;oval(x,y,i==9?4:i<3?2:1,i==9?2:1,i==9?44:i%2?76:70);if(i==9){line(x-4,y,x+4,y,45);line(x,y-3,x,y+3,45);}}}
+ 
+ /* Ball and camera use the same trajectory; sky framing follows ball altitude. */
+ static FAST void ballScreen(int t,int *x,int *y,int *ground){
+@@ -649,8 +651,8 @@
+  if(tick>=30||notice==2||club==4){golfer(40,125-(strokes<par&&mod(tick,16)<8?4:0),20,player);}
+  if(tick>=30||notice==2||club==4)deluxeResult();panel(45,133,150,25);text(79,137,"A 下一洞",1);return;}if(phase!=4){if(phase<3)aimGuide();addressGolfer(phase==3?tick:0);if(phase==3&&tick>=16&&ab(error)<=2){text(147,48,"NICE SHOT",107);for(int i=0;i<5;i++)line(104+i*4,120-i*3,112+i*5,114-i*4,76);}}else flightView();shotMeter();if(notice)text(150,116,"水池罰桿",2);if(paused){panel(65,63,110,43);text(96,67,"暫停",2);text(72,85,"START 繼續",1);}}
+ #ifndef HOST
+-static volatile u32 diagnostic[25] __attribute__((aligned(4)));
+-static void traceFrame(int keys){diagnostic[0]=0x54474138;diagnostic[1]=0x53484f54;diagnostic[2]++;diagnostic[3]=mode;diagnostic[4]=phase;diagnostic[5]=meter;diagnostic[6]=power;diagnostic[7]=strokes;diagnostic[8]=tick;diagnostic[9]=keys;diagnostic[10]=mapView;diagnostic[11]=remaining;diagnostic[12]=menu;diagnostic[13]=gameType;diagnostic[14]=club;diagnostic[15]=slope;diagnostic[16]=side;diagnostic[17]=aim;diagnostic[18]=REG16(0x04000000);diagnostic[19]=REG16(0x07000000);diagnostic[20]=objLoaded;diagnostic[21]=pcmEvents;diagnostic[22]=pcmActive;diagnostic[23]=musicOff;diagnostic[24]=meterSpeed;}
++static volatile u32 diagnostic[30] __attribute__((aligned(4)));
++static void traceFrame(int keys){diagnostic[0]=0x54474138;diagnostic[1]=0x53484f54;diagnostic[2]++;diagnostic[3]=mode;diagnostic[4]=phase;diagnostic[5]=meter;diagnostic[6]=power;diagnostic[7]=strokes;diagnostic[8]=tick;diagnostic[9]=keys;diagnostic[10]=mapView;diagnostic[11]=remaining;diagnostic[12]=menu;diagnostic[13]=gameType;diagnostic[14]=club;diagnostic[15]=slope;diagnostic[16]=side;diagnostic[17]=aim;diagnostic[18]=REG16(0x04000000);diagnostic[19]=REG16(0x07000000);diagnostic[20]=objLoaded;diagnostic[21]=pcmEvents;diagnostic[22]=pcmActive;diagnostic[23]=musicOff;diagnostic[24]=meterSpeed;diagnostic[25]=musicScene;diagnostic[26]=musicElapsed;diagnostic[27]=spinMode;diagnostic[28]=crossWind();diagnostic[29]=headWind();}
+ int main(void){REG16(0x04000208)=0;REG16(0x04000204)=0x4014;REG16(0x04000000)=0x0080;REG16(0x04000020)=256;REG16(0x04000022)=0;REG16(0x04000024)=0;REG16(0x04000026)=256;REG32(0x04000028)=0;REG32(0x0400002c)=0;for(int i=0;i<(int)(sizeof(palette)/2);i++){((volatile u16*)0x05000000)[i]=palette[i];((volatile u16*)0x05000200)[i]=palette[i];}REG16(0x050003fe)=palette[0];hideObjects();profileLoad();REG16(0x04000102)=0;REG16(0x04000100)=0;REG16(0x04000102)=0x0083;u16 lastTime=REG16(0x04000100);frameTicks=0;int prev=0;while(1){u16 now=REG16(0x04000100);frameTicks=(u16)(now-lastTime);lastTime=now;int keys=(~REG16(0x04000130))&1023;update(keys,keys&~prev);prev=keys;objWanted=-1;if(mode==0){int variant=(uiFrame/480)%3;if(displayTitle!=1||titleVariant!=variant)enterTileTitle(variant);while(REG16(0x04000006)>=160){}while(REG16(0x04000006)<160){}traceFrame(keys);continue;}if(displayTitle==1){REG16(0x04000000)=0x0080;displayTitle=0;page=0;}fb=(volatile u16*)(page?0x06000000:0x0600a000);render();if(REG16(0x04000006)>=200){while(REG16(0x04000006)>=160){}}while(REG16(0x04000006)<160){}commitObjects();page^=1;REG16(0x04000000)=0x1444|(page?16:0);displayTitle=0;traceFrame(keys);while(REG16(0x04000006)>=160){}}return 0;}
+ #else
+ #include <stdio.h>
+@@ -710,7 +712,8 @@
+  printf("PASS: overshoot world position, reverse camera, save/resume, return shot, %d reverse ideal putts, %d reverse projection rows\n",cases,reverseRows);course=hole=player=mode=phase=0;initHole();cacheValid=0;
+ }
+ static void testMapCoordinates(void){int n=0;gameType=0;for(int c=0;c<6;c++){course=c;for(int h=0;h<18;h++){hole=h;initHole();assert(mapY(0)==140&&mapY(length)==52&&mapX(0)==120);for(int r=-60;r<=length;r+=5){remaining=r;side=12;assert(mapY(length-r)==140-dv((length-r)*88,length));assert(pinDistance()*pinDistance()<=r*r+144);assert((pinDistance()+1)*(pinDistance()+1)>r*r+144);n++;}remaining=-30;side=7;assert(mapY(length-remaining)<mapY(length));}}printf("PASS: %d map and radial distance cases across 108 holes\n",n);course=hole=0;initHole();}
+-int main(void){fb=pixels;testFastRect();testGreenDiv();meterSpeed=2;profileSave();meterSpeed=0;profileLoad();assert(meterSpeed==2);SAVE[236]^=1;profileLoad();assert(meterSpeed==0);profileSave();puts("PASS: persisted meter speed and checksum fallback");testGreen();testSprites();testClubArt();testControls();testFairwayProjection();testProjection();testAssist();testOvershoot();testMapCoordinates();player=club=0;profileLoad();dump("title_intro.ppm");uiFrame=64;dump("title.ppm");uiFrame=480;dump("title_roster1.ppm");uiFrame=960;dump("title_roster2.ppm");uiFrame=64;update(A,A);assert(mode==6);dump("modes.ppm");update(DOWN,DOWN);update(A,A);assert(mode==1&&gameType==1);dump("course_select.ppm");update(A,A);assert(mode==2);for(int i=0;i<12;i++){player=i;char path[32];sprintf(path,"player%02d.ppm",i);dump(path);}player=0;update(A,A);assert(mode==3&&remaining==yards[0][0]);dump("game.ppm");update(UP,UP);assert(mapView);dump("map.ppm");update(B,B);savegame();remaining=1;assert(loadgame()&&remaining==length&&gameType==1);update(A,A);while(meter<78)update(0,0);update(A,A);assert(phase==2&&meter==power);while(meter>12)update(0,0);update(A,A);assert(phase==3&&strokes==1&&ab(error)<=2);for(int i=0;i<12;i++)update(0,0);dump("swing.ppm");for(int i=0;i<30;i++)update(0,0);assert(phase==4);dump("flight.ppm");{int saved=tick;for(int t=0;t<=96;t++){tick=t;depthProfile(viewProgress());assert(cameraStep()>=0&&cameraStep()<=11);int x,y,g;ballScreen(t,&x,&y,&g);assert(x>=-151&&x<=359&&g>=0&&g<=160);if(t==8)dump("launch.ppm");if(t==48)dump("air.ppm");if(t==64)dump("descent.ppm");if(t==78)dump("landing.ppm");}tick=saved;cacheValid=0;puts("PASS: 97 cinematic camera samples");}for(int i=0;i<100;i++)update(0,0);assert(phase==0||phase==5);remaining=10;side=0;club=4;power=46;error=0;aim=0;wind=0;slope=0;putt=1;setupShot();finishShot();assert(phase==5);completeHole();assert(card[hole]>0&&aiCard[0][hole]>0);dump("cup.ppm");{int oldtick=tick;tick=45;dump("celebration.ppm");int oldstrokes=strokes;for(int k=1;k<=par+2;k++){strokes=k;char name[32];sprintf(name,"result_%d.ppm",k);dump(name);}strokes=oldstrokes;tick=oldtick;}assert(loadgame()&&phase==5);update(SEL,SEL);dump("score.ppm");update(B,B);update(A,A);assert(hole==1);for(int c=0;c<6;c++){int sum=0;for(int h=0;h<18;h++){course=c;hole=h;initHole();assert(par>=3&&par<=5&&length>100);sum+=par;}assert(sum==72);}coins=1000;mode=7;menu=1;update(A,A);assert(gear==1&&coins==700);dump("shop.ppm");profileLoad();assert(gear==1&&coins==700);gameType=4;course=0;hole=0;initHole();assert(putt&&remaining<=22);mode=3;dump("putt.ppm");{int saved=remaining;for(int d=2;d<=18;d+=8){remaining=d;side=0;autoAim();char name[32];sprintf(name,"green_%d.ppm",d);dump(name);}remaining=saved;}remaining=10;side=0;aim=0;wind=0;slope=0;update(A,A);while(meter<45)update(0,0);update(A,A);assert(phase==2);while(meter>11)update(0,0);update(A,A);assert(phase==3&&ab(error)<=2);for(int i=0;i<55;i++)update(0,0);assert(phase==4);dump("putt_roll.ppm");{int oldtick=tick;tick=80;dump("putt_close.ppm");tick=oldtick;}for(int i=0;i<65;i++)update(0,0);assert(phase==5);gameType=2;beginRound();for(int c=0;c<6;c++){assert(course==c);if(c){assert(mode==12);if(c==1)dump("chapter.ppm");update(A,A);assert(mode==3);}for(int h=0;h<18;h++){assert(hole==h);strokes=par;remaining=side=0;phase=5;completeHole();update(A,A);}}assert(mode==4&&rounds==1&&careerHoles>=108);profileLoad();assert(best[0]==0&&best[5]==0&&careerHoles>=108);mode=8;dump("career.ppm");mode=9;player=0;xp[0]=200;coins=1000;training[0]=0;update(A,A);assert(training[0]==1&&coins==900);profileLoad();assert(training[0]==1&&xp[0]==200);dump("growth.ppm");mode=10;story=0;dump("story.ppm");update(A,A);update(A,A);update(A,A);assert(mode==3);assert(medals&16);mode=11;dump("quests.ppm");int before=coins;update(A,A);assert(coins>before&&claimed==medals);before=coins;update(A,A);assert(coins==before);profileLoad();assert(claimed==medals);for(int c=0;c<6;c++){course=c;for(int h=0;h<18;h++){hole=h;initHole();assert(fairCenter(0)==0&&fairCenter(length)==0);for(int y=0;y<=length;y+=10)assert(fairWidth(y)>=10&&fairWidth(y)<=35);if(profile()->treePct){assert(treeAt(fairCenter(treeY()),treeY(),0));assert(!treeAt(fairCenter(treeY()),treeY(),15));assert(!treeAt(fairCenter(treeY())+5,treeY(),0));}for(int k=0;k<4;k++)assert(hazardAt(hazardX(k),hazardY(k),k)==hazardActive(k));}hole=0;initHole();mode=3;char name[32];sprintf(name,"course%d.ppm",c);dump(name);}assert(yards[1][8]==185);course=1;hole=0;initHole();assert(extra()->elevation==5&&hazardActive(3)&&!hazardActive(0));hole=6;initHole();assert(hazardActive(0)&&hazardActive(2));hole=1;initHole();assert(hazardX(0)==fairCenter(hazardY(0)));for(int c=0;c<6;c++){course=c;for(int h=0;h<18;h++){hole=h;initHole();for(int q=0;q<length;q+=40){depthProfile(q);for(int z=9;z<84;z++)assert(depthRows[z]<depthRows[z-1]);}}}puts("PASS: 108 rolling terrain depth profiles");for(int c=0;c<6;c++){course=c;for(int h=0;h<18;h++){hole=h;gameType=0;initHole();oldRemain=remaining;oldSide=0;for(int k=0;k<8;k++){club=k;error=0;buildTrajectory(k==4?12:120,8);assert(path[0].y==0&&path[0].x==0&&path[0].h==0&&path[96].h==0);for(int t=1;t<=96;t++)assert(path[t].y>=path[t-1].y&&path[t].h>=0);assert(shotDist==clamp(dv(path[96].y+128,256),1,1000));assert(shotSide==dv(path[96].x,256));if(k==4)assert(shotDist==12);}}}puts("PASS: 864 authoritative ball trajectories, monotonic travel and final state agreement");course=4;hole=3;initHole();club=3;oldRemain=length-treeY()+12;oldSide=fairCenter(treeY());error=wind=0;buildTrajectory(20,0);assert(shotDist<20&&path[96].h==0);puts("PASS: central tree stops low shot");mode=3;initHole();dump("hualien4.ppm");mapView=1;dump("hualien4_map.ppm");puts("PASS: quests, layout collision, growth, story,  108 stylized holes, menu, swing, flight, cup, scorecard, CPU score, save/resume, shop, putting, full 108-hole tour transition.");
++static void testWeatherSpin(void){gameType=0;course=0;hole=0;player=0;gear=0;initHole();oldRemain=remaining;oldSide=side;club=0;aim=error=0;wind=-4;int left=windDrift(200);wind=4;assert(windDrift(200)>left);int cw=crossWind(),hw=headWind();strokes=1;assert(crossWind()!=cw&&headWind()!=hw);strokes=0;spinMode=3;int draw=spinDrift(200,0);spinMode=4;assert(spinDrift(200,0)>draw);spinMode=1;buildTrajectory(160,0);int back=shotDist;spinMode=2;buildTrajectory(160,0);assert(shotDist>back);spinMode=0;int changed=0;for(int c=0;c<6;c++){course=c;for(int h=0;h<18;h++){hole=h;initHole();club=0;int base=shotCapacity();if(shotNominal(100,0)!=base)changed++;for(int sm=0;sm<5;sm++){spinMode=sm;oldRemain=remaining;oldSide=side;int d=shotNominal(75,0);buildTrajectory(d,shotLateral(d,0));for(int t=1;t<=96;t++)assert(path[t].y>=path[t-1].y&&path[t].h>=0);}}}assert(changed>50);mode=3;course=hole=player=0;initHole();update(B|UP,B|UP);assert(spinMode==1);update(B|DOWN,DOWN);assert(spinMode==2);update(B|LEFT,LEFT);assert(spinMode==3);update(B|RIGHT,RIGHT);assert(spinMode==4);update(B,B);assert(spinMode==0);mode=0;printf("PASS: 540 weather/spin trajectories, %d terrain/wind range variations\n",changed);course=hole=player=spinMode=0;initHole();}
++int main(void){fb=pixels;testFastRect();testGreenDiv();meterSpeed=2;profileSave();meterSpeed=0;profileLoad();assert(meterSpeed==2);SAVE[236]^=1;profileLoad();assert(meterSpeed==0);profileSave();puts("PASS: persisted meter speed and checksum fallback");testGreen();testSprites();testClubArt();testControls();testFairwayProjection();testProjection();testAssist();testOvershoot();testMapCoordinates();testWeatherSpin();player=club=0;profileLoad();dump("title_intro.ppm");uiFrame=64;dump("title.ppm");uiFrame=480;dump("title_roster1.ppm");uiFrame=960;dump("title_roster2.ppm");uiFrame=64;update(A,A);assert(mode==6);dump("modes.ppm");update(DOWN,DOWN);update(A,A);assert(mode==1&&gameType==1);dump("course_select.ppm");update(A,A);assert(mode==2);for(int i=0;i<12;i++){player=i;char path[32];sprintf(path,"player%02d.ppm",i);dump(path);}player=0;update(A,A);assert(mode==3&&remaining==yards[0][0]);dump("game.ppm");update(UP,UP);assert(mapView);dump("map.ppm");update(B,B);savegame();remaining=1;assert(loadgame()&&remaining==length&&gameType==1);update(A,A);while(meter<78)update(0,0);update(A,A);assert(phase==2&&meter==power);while(meter>12)update(0,0);update(A,A);assert(phase==3&&strokes==1&&ab(error)<=2);for(int i=0;i<12;i++)update(0,0);dump("swing.ppm");for(int i=0;i<30;i++)update(0,0);assert(phase==4);dump("flight.ppm");{int saved=tick;for(int t=0;t<=96;t++){tick=t;depthProfile(viewProgress());assert(cameraStep()>=0&&cameraStep()<=11);int x,y,g;ballScreen(t,&x,&y,&g);assert(x>=-151&&x<=359&&g>=0&&g<=160);if(t==8)dump("launch.ppm");if(t==48)dump("air.ppm");if(t==64)dump("descent.ppm");if(t==78)dump("landing.ppm");}tick=saved;cacheValid=0;puts("PASS: 97 cinematic camera samples");}for(int i=0;i<100;i++)update(0,0);assert(phase==0||phase==5);remaining=10;side=0;club=4;power=46;error=0;aim=0;wind=0;slope=0;putt=1;setupShot();finishShot();assert(phase==5);completeHole();assert(card[hole]>0&&aiCard[0][hole]>0);dump("cup.ppm");{int oldtick=tick;tick=45;dump("celebration.ppm");int oldstrokes=strokes;for(int k=1;k<=par+2;k++){strokes=k;char name[32];sprintf(name,"result_%d.ppm",k);dump(name);}strokes=oldstrokes;tick=oldtick;}assert(loadgame()&&phase==5);update(SEL,SEL);dump("score.ppm");update(B,B);update(A,A);assert(hole==1);for(int c=0;c<6;c++){int sum=0;for(int h=0;h<18;h++){course=c;hole=h;initHole();assert(par>=3&&par<=5&&length>100);sum+=par;}assert(sum==72);}coins=1000;mode=7;menu=1;update(A,A);assert(gear==1&&coins==700);dump("shop.ppm");profileLoad();assert(gear==1&&coins==700);gameType=4;course=0;hole=0;initHole();assert(putt&&remaining<=22);mode=3;dump("putt.ppm");{int saved=remaining;for(int d=2;d<=18;d+=8){remaining=d;side=0;autoAim();char name[32];sprintf(name,"green_%d.ppm",d);dump(name);}remaining=saved;}remaining=10;side=0;aim=0;wind=0;slope=0;update(A,A);while(meter<45)update(0,0);update(A,A);assert(phase==2);while(meter>11)update(0,0);update(A,A);assert(phase==3&&ab(error)<=2);for(int i=0;i<55;i++)update(0,0);assert(phase==4);dump("putt_roll.ppm");{int oldtick=tick;tick=80;dump("putt_close.ppm");tick=oldtick;}for(int i=0;i<65;i++)update(0,0);assert(phase==5);gameType=2;beginRound();for(int c=0;c<6;c++){assert(course==c);if(c){assert(mode==12);if(c==1)dump("chapter.ppm");update(A,A);assert(mode==3);}for(int h=0;h<18;h++){assert(hole==h);strokes=par;remaining=side=0;phase=5;completeHole();update(A,A);}}assert(mode==4&&rounds==1&&careerHoles>=108);profileLoad();assert(best[0]==0&&best[5]==0&&careerHoles>=108);mode=8;dump("career.ppm");mode=9;player=0;xp[0]=200;coins=1000;training[0]=0;update(A,A);assert(training[0]==1&&coins==900);profileLoad();assert(training[0]==1&&xp[0]==200);dump("growth.ppm");mode=10;story=0;dump("story.ppm");update(A,A);update(A,A);update(A,A);assert(mode==3);assert(medals&16);mode=11;dump("quests.ppm");int before=coins;update(A,A);assert(coins>before&&claimed==medals);before=coins;update(A,A);assert(coins==before);profileLoad();assert(claimed==medals);for(int c=0;c<6;c++){course=c;for(int h=0;h<18;h++){hole=h;initHole();assert(fairCenter(0)==0&&fairCenter(length)==0);for(int y=0;y<=length;y+=10)assert(fairWidth(y)>=10&&fairWidth(y)<=35);if(profile()->treePct){assert(treeAt(fairCenter(treeY()),treeY(),0));assert(!treeAt(fairCenter(treeY()),treeY(),15));assert(!treeAt(fairCenter(treeY())+5,treeY(),0));}for(int k=0;k<4;k++)assert(hazardAt(hazardX(k),hazardY(k),k)==hazardActive(k));}hole=0;initHole();mode=3;char name[32];sprintf(name,"course%d.ppm",c);dump(name);}assert(yards[1][8]==185);course=1;hole=0;initHole();assert(extra()->elevation==5&&hazardActive(3)&&!hazardActive(0));hole=6;initHole();assert(hazardActive(0)&&hazardActive(2));hole=1;initHole();assert(hazardX(0)==fairCenter(hazardY(0)));for(int c=0;c<6;c++){course=c;for(int h=0;h<18;h++){hole=h;initHole();for(int q=0;q<length;q+=40){depthProfile(q);for(int z=9;z<84;z++)assert(depthRows[z]<depthRows[z-1]);}}}puts("PASS: 108 rolling terrain depth profiles");for(int c=0;c<6;c++){course=c;for(int h=0;h<18;h++){hole=h;gameType=0;initHole();oldRemain=remaining;oldSide=0;for(int k=0;k<8;k++){club=k;error=0;buildTrajectory(k==4?12:120,8);assert(path[0].y==0&&path[0].x==0&&path[0].h==0&&path[96].h==0);for(int t=1;t<=96;t++)assert(path[t].y>=path[t-1].y&&path[t].h>=0);assert(shotDist==clamp(dv(path[96].y+128,256),1,1000));assert(shotSide==dv(path[96].x,256));if(k==4)assert(shotDist==12);}}}puts("PASS: 864 authoritative ball trajectories, monotonic travel and final state agreement");course=4;hole=3;initHole();club=3;oldRemain=length-treeY()+12;oldSide=fairCenter(treeY());error=wind=0;buildTrajectory(20,0);assert(shotDist<20&&path[96].h==0);puts("PASS: central tree stops low shot");mode=3;initHole();dump("hualien4.ppm");mapView=1;dump("hualien4_map.ppm");puts("PASS: quests, layout collision, growth, story,  108 stylized holes, menu, swing, flight, cup, scorecard, CPU score, save/resume, shop, putting, full 108-hole tour transition.");
+  gameType=0;course=0;hole=0;initHole();mode=3;mapView=scoreView=0;phase=3;power=80;error=0;for(int p=0;p<2;p++){player=p;for(int f=0;f<=32;f+=4){char name[40];tick=f;sprintf(name,"pose_%d_%02d.ppm",p,f);dump(name);}}player=0;for(int c=0;c<8;c++){club=c;putt=c==4;tick=12;char name[40];sprintf(name,"club_%d.ppm",c);dump(name);}return 0;}
+ #endif
+ #endif
+--- a/src/hardware.s
++++ b/src/hardware.s
+@@ -35,3 +35,8 @@
+ .global title_maps2
+ title_maps2:
+ .incbin "build/title_maps2.bin"
++
++.balign 4
++.global music_bank
++music_bank:
++.incbin "build/music.bin"
+--- /dev/null
++++ b/tools/music.py
+@@ -0,0 +1,79 @@
++"""Original lounge/jazz score, rendered offline to 8-bit Direct Sound.
++No external samples, libraries, or copyrighted melodies. Loop tails wrap.
++"""
++import math, array, random, pathlib, wave, sys
++RATE=16384
++PI=math.pi
++TAU=2*PI
++# Eight extended chords per theme, four beats each; two evolving choruses.
++THEMES=[(96,[60,57,62,55,64,57,62,55],0),(100,[65,62,67,60,65,64,62,60],1),(88,[62,59,64,57,62,66,64,57],2),(84,[57,53,60,55,57,58,62,55],3),(104,[67,64,69,62,67,71,69,62],4),(92,[60,64,65,67,60,57,62,55],5),(98,[65,69,67,60,65,62,67,60],6)]
++QUALITY=[0,1,1,2,0,1,1,2]
++CHORDS=[(0,4,7,11,14),(0,3,7,10,14),(0,4,7,10,14)]
++cache={}
++def note(kind,midi,duration):
++ n=int(duration*RATE); key=(kind,midi,n)
++ if key in cache:return cache[key]
++ f=440*2**((midi-69)/12); out=array.array('f'); rnd=random.Random(midi+kind*97); lp=0
++ for i in range(n):
++  t=i/RATE; p=TAU*f*t; end=min(1,(n-i)/(RATE*.065)); attack=min(1,t/(.035 if kind==2 else .008)); env=attack*end
++  if kind==0: # soft electric piano / bell hammer, no square waves
++   v=(math.sin(p+.36*math.exp(-3*t)*math.sin(p*2.003))+.27*math.sin(p*2.001)*math.exp(-4*t)+.10*math.sin(p*3.99)*math.exp(-9*t))*math.exp(-1.8*t)
++  elif kind==1: # round plucked bass
++   v=(math.sin(p)+.22*math.sin(2*p)+.05*math.sin(3*p))*math.exp(-1.1*t)
++  elif kind==2: # warm pad, slow beating detuned strings
++   v=.46*(math.sin(p)+math.sin(p*1.003))+.12*math.sin(2*p)+.045*math.sin(3*p)
++  elif kind==3: # nylon guitar lead
++   v=(math.sin(p)+.35*math.sin(2*p)+.18*math.sin(3*p)+.08*math.sin(4*p))*math.exp(-3.2*t)
++  else: # brushes and kick
++   lp=.8*lp+.2*rnd.uniform(-1,1)
++   v=(math.sin(TAU*(75*t-50*t*t))*math.exp(-18*t) if midi==0 else (rnd.uniform(-1,1)-lp)*math.exp(-21*t)*.65)
++  out.append(v*env)
++ cache[key]=out;return out
++
++def render(idx):
++ bpm,roots,variant=THEMES[idx]; beat=60/bpm; n=round(64*beat*RATE/4)*4; mix=array.array('f',[0])*n
++ def add(kind,midi,b,dur,vol):
++  a=note(kind,midi,dur*beat); at=round(b*beat*RATE)
++  for j,v in enumerate(a):mix[(at+j)%n]+=v*vol
++ for bar in range(16):
++  r=roots[bar%8]; intervals=CHORDS[QUALITY[(bar+variant)%8]]; base=bar*4
++  # root bass plus syncopated fifth/walking notes
++  for b,k in [(0,0),(1.5,7),(2.5,0),(3.5,12 if bar%2 else 7)]:add(1,r-24+k,base+b,.83,.15)
++  # open ninth voicing, gentle pad behind electric piano comping
++  for k in intervals[1:]:
++   add(2,r-12+k,base,4.08,.027)
++   for b,vol in [(0,.054),(1.5,.038),(2.75,.047)]:add(0,r-12+k,base+b,1.24,vol)
++  # original motif: alternating rising and resolving phrases; second chorus varies rhythm
++  order=[2,4,3,1,2,0] if (bar+variant)%2==0 else [4,3,2,1,0,2]
++  rhythm=[0.5,1.25,2,3,3.5] if bar<8 else [0,1,1.75,2.5,3.25]
++  for j,b in enumerate(rhythm):
++   k=intervals[order[(j+variant)%len(order)]]; pitch=r+k
++   if pitch>81:pitch-=12
++   add(3 if idx%2 else 0,pitch,base+b,.76,.13 if j==0 else .10)
++  for b in range(4):
++   add(4,0,base+b,.23,.075 if b%2==0 else .025)
++   add(4,1,base+b+.5,.16,.045)
++   if b%2:add(4,1,base+b,.25,.045)
++ # subtle airy wind/ambient bed on courses only, deterministic and cyclic
++ if idx:
++  rnd=random.Random(700+idx); low=0; high=0
++  for i in range(n):
++   v=rnd.uniform(-1,1); low=.992*low+.008*v; high=.89*high+.11*v
++   mix[i]+=(low*.09+high*.018)*(.75+.25*math.sin(TAU*i/n*3))
++ # soft saturation and modest headroom, remove DC offset
++ avg=sum(mix)/n
++ # Circular early room reflections give the piano and guitar space without
++ # a hard seam at the musical loop point; leave headroom for sound effects.
++ d1=int(RATE*.071);d2=int(RATE*.137);d3=int(RATE*.211)
++ pcm=bytes((max(-96,min(96,round(92*math.tanh((v+.115*mix[(i-d1)%n]+.072*mix[(i-d2)%n]+.043*mix[(i-d3)%n]-avg*1.23)*1.45))))&255) for i,v in enumerate(mix))
++ return pcm
++
++def main():
++ pathlib.Path('build').mkdir(exist_ok=True); lens=[]; offsets=[]; data=bytearray()
++ for i in range(7):
++  p=render(i); offsets.append(len(data)); lens.append(len(p)); data.extend(p);data.extend(p[:32768]);print('score',i,len(p),flush=True)
++  if '--preview' in sys.argv and i==1:
++   with wave.open('/mnt/data/TGA_RC8_music_preview.wav','wb') as w:w.setparams((1,1,RATE,0,'NONE','not compressed'));w.writeframes(bytes(x^128 for x in p))
++ pathlib.Path('build/music.bin').write_bytes(data)
++ pathlib.Path('build/music_meta.h').write_text('static const unsigned musicOffsets[]={'+','.join(map(str,offsets))+'};\nstatic const unsigned musicLengths[]={'+','.join(map(str,lens))+'};\n')
++if __name__=='__main__':main()
+--- a/tools/emulator_smoke.py
++++ b/tools/emulator_smoke.py
+@@ -95,20 +95,20 @@
+ # Observe native ROM state, never write RAM or bypass the actual GBA controller.
+ marker=struct.pack('<II',0x54474138,0x53484f54)
+ trace_address=None
+-fields=('magic','signature','seq','mode','phase','meter','power','strokes','tick','keys','map','remaining','menu','game_type','club','slope','side','aim','dispcnt','oam0','obj_frame','pcm_events','pcm_active','music_off','meter_speed')
++fields=('magic','signature','seq','mode','phase','meter','power','strokes','tick','keys','map','remaining','menu','game_type','club','slope','side','aim','dispcnt','oam0','obj_frame','pcm_events','pcm_active','music_off','meter_speed','music_scene','music_elapsed','spin','cross_wind','tail_wind')
+ def locate_trace():
+     ptr=lib.retro_get_memory_data(2); size=lib.retro_get_memory_size(2)
+     candidates=[(ptr,size)] if ptr and size else []
+     candidates += [(ptr+off,min(n,0x40000)) for ptr,off,start,n in mappings if 0x02000000<=start<0x03000000]
+     for address,n in candidates:
+-        if n<100: continue
++        if n<120: continue
+         index=C.string_at(address,min(n,0x80000)).find(marker)
+-        if index>=0 and index+100<=n: return address+index
++        if index>=0 and index+120<=n: return address+index
+     raise AssertionError('Native frame trace not found in mGBA system RAM')
+ def state():
+     global trace_address
+     if trace_address is None: trace_address=locate_trace()
+-    values=struct.unpack('<25i',C.string_at(trace_address,100)); assert values[:2]==(0x54474138,0x53484f54), 'Native trace lost'
++    values=struct.unpack('<30i',C.string_at(trace_address,120)); assert values[:2]==(0x54474138,0x53484f54), 'Native trace lost'
+     return dict(zip(fields,values))
+ def wait(pred,limit=1800,pressed=(),description='state'):
+     for _ in range(limit):
+@@ -137,32 +137,42 @@
+     st=wait(lambda s:s['phase'] in (0,5),description='ball settled');capture(prefix+'_landed')
+     return st, {'power_percent_per_second':round(rate,2),'emulated_frames':emulated_frames-begin,'rendered_updates':st['seq']-seq,'updates_per_emulated_second':round((st['seq']-seq)*59.7275/(emulated_frames-begin),2)}
+ try:
+-    run(240); assert state()['mode']==0; assert state()['dispcnt']&7==0 and state()['dispcnt']&0x300==0x300; title=capture('01_title'); assert audible_count>0,'No nonzero audio samples'
+-    run(32); title2=capture('01_title_blink'); assert title!=title2 or state()['mode']==0
++    run(240); assert state()['mode']==0; assert state()['music_scene']==0 and state()['music_elapsed']>0;  assert state()['dispcnt']&7==0 and state()['dispcnt']&0x300==0x300; title=capture('01_title'); assert audible_count>0,'No nonzero audio samples'
++    music_start=state()['music_elapsed']; music_audible=audible_count; run(32); assert state()['music_elapsed']>music_start and audible_count-music_audible>100; title2=capture('01_title_blink'); assert title!=title2 or state()['mode']==0
+     run(300); roster1=capture('01_roster1'); assert state()['mode']==0 and roster1!=title
+     run(480); roster2=capture('01_roster2'); assert state()['mode']==0 and roster2!=roster1 and roster2!=title
++    # Native PCM music must survive a full track loop without an effect playing.
++    elapsed_before=state()['music_elapsed']; assert elapsed_before>0
++    audible_before=audible_count
++    wait(lambda s:s['music_scene']==0 and s['music_elapsed']<elapsed_before,limit=3000,description='PCM score loop');run(60)
++    assert audible_count-audible_before>1000 and state()['music_scene']==0
+     tap(3,8,lambda s:s['mode']==6,'title to menu'); menu=capture('02_menu'); assert title!=menu
+-    # Isolate PCM by disabling PSG music, then verify actual nonzero audio
++    # Isolate effect PCM by disabling Direct Sound B music, then verify actual nonzero audio
+     # when the original PCM-only menu effect plays. Restore all settings.
+-    tap(2,4,lambda s:s['music_off']==1,'music mute');run(60)
++    tap(2,4,lambda s:s['music_off']==1,'music mute');run(60); assert state()['music_scene']==-1
+     before=audible_count;event=state()['pcm_events'];run(10)
+-    assert audible_count-before<100,'Muted PSG baseline not silent'
++    assert audible_count-before<100,'Muted PCM music baseline not silent'
+     before=audible_count
+     tap(5,128,lambda s:s['menu']==1,'PCM menu sound');run(15)
+     assert state()['pcm_events']>event and audible_count-before>100,'PCM effect not audible'
+     pcm_samples=audible_count-before
+     tap(4,64,lambda s:s['menu']==0,'restore menu')
+-    tap(2,4,lambda s:s['music_off']==0,'music restore')
++    tap(2,4,lambda s:s['music_off']==0,'music restore');run(30);assert state()['music_scene']==0 and state()['music_elapsed']>0
+     tap(11,256,lambda s:s['meter_speed']==1,'persist slow meter');lib.retro_reset();trace_address=None;run(240)
+     assert state()['mode']==0 and state()['meter_speed']==1,'Meter setting not persisted'
+     tap(3,8,lambda s:s['mode']==6,'reopen menu');tap(10,512,lambda s:s['meter_speed']==0,'restore standard meter')
+     tap(8,1,lambda s:s['mode']==1,'course menu'); course=capture('03_course'); assert menu!=course
+     tap(8,1,lambda s:s['mode']==2,'player menu'); player=capture('04_player'); assert player!=course
+-    tap(8,1,phase(0),'enter course'); field=capture('05_field'); assert field!=player; assert state()['club']==0; assert state()['dispcnt']&7==4 and state()['dispcnt']&0x1040==0x1040; assert state()['oam0']&0x2200==0x2000 and state()['obj_frame']>=0
++    tap(8,1,phase(0),'enter course');run(2);assert state()['music_scene']==1; field=capture('05_field'); assert field!=player; assert state()['club']==0; assert state()['dispcnt']&7==4 and state()['dispcnt']&0x1040==0x1040; assert state()['oam0']&0x2200==0x2000 and state()['obj_frame']>=0
+     run(4);capture('05_field');obj_match=check_obj_pixels('05_field',state()['obj_frame'])
+     tap(11,256,lambda s:s['club']==5,'manual next club'); tap(10,512,lambda s:s['club']==0,'manual previous club')
+     tap(4,64,lambda s:s['map']==1,'course overview'); mapshot=capture('06_map'); assert mapshot!=field; assert state()['oam0']&0x200
+     tap(0,2,lambda s:s['map']==0,'close overview')
++    wait(lambda s:s['spin']==1,pressed=[0,4],description='select backspin');run(4)
++    wait(lambda s:s['spin']==2,pressed=[0,5],description='select topspin');run(4)
++    wait(lambda s:s['spin']==3,pressed=[0,6],description='select draw');run(4)
++    wait(lambda s:s['spin']==4,pressed=[0,7],description='select fade');run(4)
++    tap(0,2,lambda s:s['spin']==0,'clear spin')
+     st, timing=shot(78); assert st['strokes']>0,st
+     size=lib.retro_get_memory_size(0); ptr=lib.retro_get_memory_data(0); assert size>=232 and ptr,'No SRAM'; save=C.string_at(ptr,size);assert save[0]==0xb4,'No valid round marker'; assert struct.unpack_from('<H',save,22)[0]-32768==st['strokes'],'Saved stroke does not match game state'
+     (out/'round.sav').write_bytes(save);lib.retro_reset();trace_address=None;run(240);assert state()['mode']==0
+@@ -180,7 +190,7 @@
+     target=round(st['remaining']*100/(22+st['slope']));st,putt_timing=shot(target,"putt");assert st['strokes']>0
+     assert st['phase']==5, f'First practice putt did not hole: {st}'
+     wait(lambda s:s['phase']==5 and s['tick']>=35,description='cup celebration');capture('13_cup')
+-    result={'status':'PASS','scope':'native boot, mode/course/player menus, map, timed power and impact, flight, saved stroke, reset and resume, putting, manual aim and recenter, follow-through and cup animation','video_callbacks':frame_count,'emulated_frames':emulated_frames,'audio_samples':audio_count,'nonzero_audio_frames':audible_count,'drive_timing':timing,'putt_timing':putt_timing,'hardware_title_and_obj_checks':True,'isolated_pcm_nonzero_samples':pcm_samples,'meter_setting_reset_persistence':True,'visible_obj_pixel_match':obj_match,'rom_sha256':hashlib.sha256(rom.read_bytes()).hexdigest()}
++    result={'status':'PASS','scope':'native boot, mode/course/player menus, map, timed power and impact, flight, saved stroke, reset and resume, putting, manual aim and recenter, follow-through and cup animation','video_callbacks':frame_count,'emulated_frames':emulated_frames,'audio_samples':audio_count,'nonzero_audio_frames':audible_count,'drive_timing':timing,'putt_timing':putt_timing,'hardware_title_and_obj_checks':True,'isolated_pcm_nonzero_samples':pcm_samples,'meter_setting_reset_persistence':True,'visible_obj_pixel_match':obj_match,'pcm_music_and_scene_checks':True,'pcm_music_loop_checked':True,'spin_controls_checked':True,'rom_sha256':hashlib.sha256(rom.read_bytes()).hexdigest()}
+     print(json.dumps(result,indent=2));(out/'result.json').write_text(json.dumps(result,indent=2))
+ finally:
+     lib.retro_unload_game();lib.retro_deinit()
+--- /dev/null
++++ b/RC8_NOTES.md
+@@ -0,0 +1,7 @@
++# V4.0 RC8 — music and shot dynamics
++
++- Original seven 16-bar PCM arrangements with electric piano, bass, nylon guitar, pads, brushes and room reflections; Direct Sound B at 16384 Hz, independent Direct Sound A effects. Generated during the build from `tools/music.py`, no third-party samples. Loop prefix guards DMA playback. SELECT toggles music in the mode menu.
++- Weather is deterministic per hole and stroke, not hidden random outcome. W is signed lateral wind (positive toward screen right), T is signed tailwind (negative headwind), G is estimated local grade in percent (positive uphill). On the green, C and S are game cross/longitudinal slope indices, not measured slopes. Landing grade is sampled from the same stylized height field as rendering.
++- Hold B and press Up for backspin, Down for topspin, Left for draw (leftward bend), Right for fade (rightward bend); B alone restores standard. Labels describe screen-space motion, not the player's real-life handedness. This selection is temporary and resets at a new hole or load. Down alone retains auto aim. Spin selection is not for putting.
++- Carry responds to wind and local grade, lateral drift increases with loft, spin modifies rolling distance or curvature, surface and terrain modify roll. Reverse putting now respects longitudinal slope direction. Imperfect putts have a smaller capture window; non-putt hole-outs require closer final positions and lower terminal speed. Arcade physics, not a calibrated launch monitor model; nominal aim guide does not simulate all hazards. Perfect-contact assisted putting remains available.
++- Host regressions and ASan/UBSan passed; native CI separately checks music, looping, effect isolation, spin controls and performance. Physical hardware and perceived music quality not yet certified.
