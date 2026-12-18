@@ -73,3 +73,6 @@ V3.5 native CI PASS (50243496737). Direct Sound A PCM effects (seven determinist
 
 ## V4.0 RC2 performance candidate
 RC1 mGBA functional PASS (50244833350), drive 21.10 and putt 28.52 updates/s. RC2 applies TGA_v40_RC2.patch to verified RC1 source archive before building. DMA fixed-source span fills, ROM prefetch, IWRAM hot paths, exact power cache, compiler division improvements. Host and sanitizer regressions pass: 1200 clipped span comparisons, 75 byte-identical reference screenshots. Native performance gate 30 updates/s for both drive and putt; results pending.
+
+## V4.0 RC5 fairway projection fix
+RC2 mGBA PASS (50248059816), drive 44.27 and putt 38.14 updates/s. RC5 patch applies directly after RC2; includes RC3/RC4 local result-screen refinements and shared fairway world projection, consistent ball/pin/green/obstacle coordinate offsets, distant green pin row preservation and unclamped off-screen flag. 413253 projection checks, original host regressions and sanitizers pass. Existing overshoot reflection rule remains unchanged. Native CI pending.
