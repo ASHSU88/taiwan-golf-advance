@@ -58,3 +58,6 @@ V3.0 native CI PASS (50238351160). Distinct art-directed stature, stance, costum
 
 ## V3.2 Alpha
 V3.1 native CI PASS (50239243809). Eight club-specific pose banks, 3168 lossless sprite frames and 336 distinct club-pose comparisons. ROM 17,201,492 bytes under 32 MiB. Host and sanitizer regressions pass; original driver and putter timing, saves, 108 holes and physics retained. Procedural artwork, not independently hand-drawn or motion captured.
+
+## V3.3 Alpha
+V3.2 native CI PASS (50240323129). Original deterministic vegetation atlas, 264 size/style variants, transparent horizontal runs (201948 bytes), mountain ridge highlights and rough texture. Generated header rebuilt by Makefile. ROM 17404112 bytes. Existing host and ASan/UBSan tests pass. Landscapes are stylized, not surveyed; full tile-based terrain and higher fidelity art remain open.
