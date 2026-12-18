@@ -79,3 +79,6 @@ RC2 mGBA PASS (50248059816), drive 44.27 and putt 38.14 updates/s. RC5 patch app
 
 ## V4.0 RC6 signed world position fix
 RC5 native CI and 30 updates/s gate PASS (50264764412). Preserve signed distance to pin and actual lateral position beyond the green; reverse local camera and shot axes for return shots, collisions, wind drift, putting and signed save/restore. 324 reverse ideal putts and 7884 reverse projection rows pass alongside existing regressions and ASan/UBSan. ROM 17728048 bytes; native CI pending. Geometry still uses arcade yard precision and half-turn camera, not arbitrary-angle free camera.
+
+## V4.0 RC7 aim and overview consistency
+RC6 native CI and 30 updates/s gate PASS (50266222468). RC7 projects the ideal nominal shot guide in shared world coordinates (not a complete hazard/roll prediction), shows radial pin distance in fairway HUD, and unifies overview map coordinates for terrain, obstacles, pin and signed ball location, including off-map overshoot indication. 9190 map and radial-distance cases and existing host regressions pass; ASan/UBSan run shows no reported errors. ROM 17728208 bytes. Native CI pending.
