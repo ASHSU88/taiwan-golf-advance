@@ -13,3 +13,6 @@ GitHub Actions should compile the native ROM from source and execute the libretr
 
 ## V0.7
 Native swing presentation redesign: side-on golfer, club-to-ball alignment, aim reticle, full-width power meter, follow camera, EWRAM scenery caching. V0.6 passed mGBA smoke test (run 50209543472); V0.7 verification is separate.
+
+## V0.8 — Art and shot feel
+Original layered scenery, articulated swing and short putting stroke, consistent power-return meter and sweet zone, club-dependent flight, cup close-up and native frame trace for input-driven emulator testing. V0.8 emulator result pending. The source archive is immutable; V0.6 and V0.7 are retained.
