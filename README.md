@@ -34,3 +34,6 @@ V1.2 mGBA PASS (run 50224885069). V1.3 adds 97 Q8 trajectory samples, surface-de
 
 ## V1.4 — green physics
 V1.3 mGBA PASS (run 50225382330). V1.4 adds course-dependent green speed, lateral slope, speed-gated cup capture, lip-out, overspeed, and a shared low camera projection. Host regression passes. Emulator verification separate; cup tolerance intentionally arcade-sized.
+
+## V1.5 — UI and original PSG music
+V1.4 mGBA PASS (run 50226139775). V1.5 includes emerald/gold UI, animated title, course statistics, player cards, two original melodies and bass accompaniment. Host regressions pass. Emulator audio nonzero assertion added; verification pending.
