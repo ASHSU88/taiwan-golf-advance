@@ -16,3 +16,6 @@ Native swing presentation redesign: side-on golfer, club-to-ball alignment, aim 
 
 ## V0.8 — Art and shot feel
 Original layered scenery, articulated swing and short putting stroke, consistent power-return meter and sweet zone, club-dependent flight, cup close-up and native frame trace for input-driven emulator testing. V0.8 emulator result pending. The source archive is immutable; V0.6 and V0.7 are retained.
+
+## V0.9 — Pre-rendered animation and IWRAM
+V0.8 mGBA PASS (run 50220632981): drive 14.04, putt 16.49 updates/s. V0.9 builds 792 original sprite frames, verifies them pixel-for-pixel on the host, relocates rendering hot paths to IWRAM, refines perspective and character details. V0.9 mGBA validation pending. No new modes.
