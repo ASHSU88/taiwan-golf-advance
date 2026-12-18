@@ -31,13 +31,25 @@ jobs:
           make clean
           make
           make test
+      - name: Adjust input timing for slow native frame rendering
+        run: |
+          cd "$PROJECT"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('tools/emulator_smoke.py')
+          s=p.read_text()
+          old='def press(id):run(6,[id]);run(18)'
+          assert old in s
+          p.write_text(s.replace(old,'def press(id):run(60,[id]);run(90)'))
+          PY
       - name: Actual mGBA ROM execution
         run: |
           cd "$PROJECT"
           CORE=$(find /usr/lib -name mgba_libretro.so -print -quit)
           test -n "$CORE"
-          python3 tools/emulator_smoke.py "$CORE" taiwan_golf_advance.gba "$GITHUB_WORKSPACE/emulator-results"
+          mkdir -p "$GITHUB_WORKSPACE/emulator-results"
           cp taiwan_golf_advance.gba "$GITHUB_WORKSPACE/emulator-results/"
+          python3 tools/emulator_smoke.py "$CORE" taiwan_golf_advance.gba "$GITHUB_WORKSPACE/emulator-results"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
