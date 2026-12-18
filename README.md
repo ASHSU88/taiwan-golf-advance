@@ -31,3 +31,6 @@ V1.1 mGBA PASS (run 50223919461). V1.2 introduces three parallax skyline layers,
 
 ## V1.3 — authoritative ball trajectory
 V1.2 mGBA PASS (run 50224885069). V1.3 adds 97 Q8 trajectory samples, surface-dependent roll, water contact and camera-relative projection. 540 trajectory cases and existing host regressions pass. Emulator verification separate.
+
+## V1.4 — green physics
+V1.3 mGBA PASS (run 50225382330). V1.4 adds course-dependent green speed, lateral slope, speed-gated cup capture, lip-out, overspeed, and a shared low camera projection. Host regression passes. Emulator verification separate; cup tolerance intentionally arcade-sized.
