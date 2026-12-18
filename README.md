@@ -70,3 +70,6 @@ V3.4 native CI PASS (50242935258). Three range-dependent green cameras and cup s
 
 ## V4.0 RC1 integrated candidate
 V3.5 native CI PASS (50243496737). Direct Sound A PCM effects (seven deterministic original cues, 16384 Hz), six course PSG phrases with timer-based tempo, three tiled title/roster pages, scorecard with par/stroke colors, persisted meter setting, early-VBlank presentation. Host and sanitizer regressions pass. Native smoke adds isolated PCM audio, title variants and reset persistence checks. ROM 17721548 bytes. Native CI results pending; not a final release. Full cover redraw, richer music, measured 60 FPS and physical hardware verification remain open.
+
+## V4.0 RC2 performance candidate
+RC1 mGBA functional PASS (50244833350), drive 21.10 and putt 28.52 updates/s. RC2 applies TGA_v40_RC2.patch to verified RC1 source archive before building. DMA fixed-source span fills, ROM prefetch, IWRAM hot paths, exact power cache, compiler division improvements. Host and sanitizer regressions pass: 1200 clipped span comparisons, 75 byte-identical reference screenshots. Native performance gate 30 updates/s for both drive and putt; results pending.

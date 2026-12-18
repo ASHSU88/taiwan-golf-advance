@@ -7,10 +7,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Locate V4.0 RC1 source
+      - name: Locate V4.0 RC2 source from verified RC1 and patch
         run: |
           if [ -f Taiwan_Golf_Advance_Deluxe_v4.0_RC1_source.zip ]; then
             unzip -q Taiwan_Golf_Advance_Deluxe_v4.0_RC1_source.zip -d "$RUNNER_TEMP/tga"
+            cd "$RUNNER_TEMP/tga/taiwan-golf-advance"
+            git apply --check "$GITHUB_WORKSPACE/TGA_v40_RC2.patch"
+            git apply "$GITHUB_WORKSPACE/TGA_v40_RC2.patch"
             echo "PROJECT=$RUNNER_TEMP/tga/taiwan-golf-advance" >> "$GITHUB_ENV"
           elif [ -f src/game.c ]; then
             echo "PROJECT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
@@ -39,6 +42,9 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/emulator-results"
           cp taiwan_golf_advance.gba "$GITHUB_WORKSPACE/emulator-results/"
           python3 tools/emulator_smoke.py "$CORE" taiwan_golf_advance.gba "$GITHUB_WORKSPACE/emulator-results"
+      - name: Minimum 30 updates per second performance gate
+        run: |
+          python3 -c 'import json; r=json.load(open("emulator-results/result.json")); d=r["drive_timing"]["updates_per_emulated_second"]; p=r["putt_timing"]["updates_per_emulated_second"]; print("Drive:",d,"Putt:",p); assert min(d,p)>=30, "Minimum 30 updates/s not met"'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
