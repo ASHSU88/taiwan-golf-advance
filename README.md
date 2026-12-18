@@ -25,3 +25,6 @@ V0.9 mGBA PASS (run 50221324438), 44.59 drive and 50.65 putt updates/s. Beta ref
 
 ## V1.1 — character and rolling terrain milestone
 V1.0 Beta mGBA PASS (run 50223091190). V1.1 revises golfer proportions and palette, introduces rolling depth projection and cropped sprite scanlines. Native build and host regression pass (792 sprites and 108 terrain profiles); emulator validation pending. Stylized elevation, not surveyed. No new game modes.
+
+## V1.2 — world-space scenery
+V1.1 mGBA PASS (run 50223919461). V1.2 introduces three parallax skyline layers, world-anchored tree placement, smoother camera sampling and curved fairway edges. Host regression passes; emulator verification pending. Terrain remains stylized.
