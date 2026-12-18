@@ -76,3 +76,6 @@ RC1 mGBA functional PASS (50244833350), drive 21.10 and putt 28.52 updates/s. RC
 
 ## V4.0 RC5 fairway projection fix
 RC2 mGBA PASS (50248059816), drive 44.27 and putt 38.14 updates/s. RC5 patch applies directly after RC2; includes RC3/RC4 local result-screen refinements and shared fairway world projection, consistent ball/pin/green/obstacle coordinate offsets, distant green pin row preservation and unclamped off-screen flag. 413253 projection checks, original host regressions and sanitizers pass. Existing overshoot reflection rule remains unchanged. Native CI pending.
+
+## V4.0 RC6 signed world position fix
+RC5 native CI and 30 updates/s gate PASS (50264764412). Preserve signed distance to pin and actual lateral position beyond the green; reverse local camera and shot axes for return shots, collisions, wind drift, putting and signed save/restore. 324 reverse ideal putts and 7884 reverse projection rows pass alongside existing regressions and ASan/UBSan. ROM 17728048 bytes; native CI pending. Geometry still uses arcade yard precision and half-turn camera, not arbitrary-angle free camera.
