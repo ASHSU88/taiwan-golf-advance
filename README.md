@@ -55,3 +55,6 @@ V2.0 Beta 1 mGBA PASS (run 50236463387), drive 26.60 and putt 33.86 updates/s. V
 
 ## V3.1 Alpha
 V3.0 native CI PASS (50238351160). Distinct art-directed stature, stance, costume trims and facial details; regenerated 792 pose assets. Host and sanitizer regressions pass. Not verified photographic likenesses or actual golf stances.
+
+## V3.2 Alpha
+V3.1 native CI PASS (50239243809). Eight club-specific pose banks, 3168 lossless sprite frames and 336 distinct club-pose comparisons. ROM 17,201,492 bytes under 32 MiB. Host and sanitizer regressions pass; original driver and putter timing, saves, 108 holes and physics retained. Procedural artwork, not independently hand-drawn or motion captured.
